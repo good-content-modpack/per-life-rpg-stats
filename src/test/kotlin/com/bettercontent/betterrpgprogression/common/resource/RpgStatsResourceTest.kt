@@ -24,10 +24,10 @@ class RpgStatsResourceTest {
     private val effectIds = mapOf(
         "power" to setOf("epicfight:impact", "better_rpg_progression:mining_speed", "forge:block_reach"),
         "motion" to setOf("tconstruct:generic.safe_fall_distance", "forge:swim_speed", "forge:step_height_addition"),
-        "endurance" to setOf("parcool:max_stamina", "epicfight:staminar", "better_rpg_progression:heat_drift_reduction",
+        "endurance" to setOf("parcool:parcool.max_stamina", "epicfight:staminar", "better_rpg_progression:heat_drift_reduction",
             "better_rpg_progression:cold_drift_reduction", "better_rpg_progression:freezing_boundary_offset",
             "better_rpg_progression:burning_boundary_offset"),
-        "renewal" to setOf("parcool:stamina_recovery", "epicfight:stamina_regen",
+        "renewal" to setOf("parcool:parcool.stamina_recovery", "epicfight:stamina_regen",
             "ars_nouveau:ars_nouveau.perk.mana_regen", "goety:soul_discount"),
         "control" to setOf("better_rpg_progression:arrow_spread_reduction", "better_rpg_progression:dispersion_reduction",
             "better_rpg_progression:recoil_reduction", "goety:casting_speed")
@@ -48,10 +48,10 @@ class RpgStatsResourceTest {
     private val steadyCaps = mapOf(
         "better_rpg_progression:mining_speed" to 0.12,
         "tconstruct:generic.safe_fall_distance" to 3.0, "forge:swim_speed" to 0.15,
-        "parcool:max_stamina" to 0.12, "epicfight:staminar" to 0.12,
+        "parcool:parcool.max_stamina" to 0.12, "epicfight:staminar" to 0.12,
         "better_rpg_progression:heat_drift_reduction" to 0.15,
         "better_rpg_progression:cold_drift_reduction" to 0.15,
-        "parcool:stamina_recovery" to 0.10, "epicfight:stamina_regen" to 0.10,
+        "parcool:parcool.stamina_recovery" to 0.10, "epicfight:stamina_regen" to 0.10,
         "ars_nouveau:ars_nouveau.perk.mana_regen" to 1.2,
         "goety:soul_discount" to 0.06,
         "better_rpg_progression:arrow_spread_reduction" to 0.18,
@@ -88,7 +88,7 @@ class RpgStatsResourceTest {
             actual.forEach { (attribute, effect) ->
                 assertEquals("attribute", effect.string("type"))
                 assertEquals(if (attribute in setOf("better_rpg_progression:mining_speed", "forge:swim_speed",
-                        "parcool:max_stamina", "parcool:stamina_recovery", "epicfight:staminar",
+                        "parcool:parcool.max_stamina", "parcool:parcool.stamina_recovery", "epicfight:staminar",
                         "epicfight:stamina_regen")) "multiply_base" else "add", effect.string("operation"), attribute)
                 val requiredMod = when {
                     attribute.startsWith("epicfight:") || attribute in setOf(

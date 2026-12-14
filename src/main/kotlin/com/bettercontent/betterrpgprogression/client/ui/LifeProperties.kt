@@ -10,8 +10,8 @@ internal object LifeProperties {
     private val roster = mapOf(
         "${RPG}power" to listOf(property("impact", "epicfight:impact"), property("mining", RPG + "mining_speed"), property("reach", "forge:block_reach")),
         "${RPG}motion" to listOf(property("fall", "tconstruct:generic.safe_fall_distance"), property("swim", "forge:swim_speed"), property("step", "forge:step_height_addition")),
-        "${RPG}endurance" to listOf(property("capacity", "parcool:max_stamina", "epicfight:staminar"), property("drift", RPG + "heat_drift_reduction", RPG + "cold_drift_reduction"), property("limits", RPG + "freezing_boundary_offset", RPG + "burning_boundary_offset")),
-        "${RPG}renewal" to listOf(property("recovery", "parcool:stamina_recovery", "epicfight:stamina_regen"), property("mana", "ars_nouveau:ars_nouveau.perk.mana_regen"), property("souls", "goety:soul_discount")),
+        "${RPG}endurance" to listOf(property("capacity", "parcool:parcool.max_stamina", "epicfight:staminar"), property("drift", RPG + "heat_drift_reduction", RPG + "cold_drift_reduction"), property("limits", RPG + "freezing_boundary_offset", RPG + "burning_boundary_offset")),
+        "${RPG}renewal" to listOf(property("recovery", "parcool:parcool.stamina_recovery", "epicfight:stamina_regen"), property("mana", "ars_nouveau:ars_nouveau.perk.mana_regen"), property("souls", "goety:soul_discount")),
         "${RPG}control" to listOf(property("spread", RPG + "arrow_spread_reduction", RPG + "dispersion_reduction"), property("recoil", RPG + "recoil_reduction"), property("cast", "goety:casting_speed"))
     )
 
