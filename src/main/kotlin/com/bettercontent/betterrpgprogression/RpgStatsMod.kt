@@ -1,8 +1,6 @@
 package com.bettercontent.betterrpgprogression
 
 import com.bettercontent.betterrpgprogression.common.item.ModItems
-import com.bettercontent.betterrpgprogression.common.block.ModBlocks
-import com.bettercontent.betterrpgprogression.common.block.entity.ModBlockEntities
 import com.bettercontent.betterrpgprogression.common.config.HeartFragmentConfig
 import net.minecraftforge.fml.ModList
 import net.minecraftforge.fml.ModLoadingContext
@@ -23,8 +21,6 @@ object RpgStatsMod {
         ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, HeartFragmentConfig.SPEC)
         ModAttributes.register(modBus)
         ModItems.register(modBus)
-        ModBlocks.register(modBus)
-        ModBlockEntities.register(modBus)
         ModSounds.register(modBus)
         Network.init()
         // Kotlin-for-Forge discovers subscriber objects; register this Java static subscriber explicitly.

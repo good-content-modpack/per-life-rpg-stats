@@ -7,15 +7,26 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class HeartFragmentDataTest {
-    @Test fun `final death curve is zero at zero and strictly increases for reachable positive levels`() {
-        assertEquals(0, HeartFragmentData.fragmentsForLevel(0))
-        val values = (1..30).map(HeartFragmentData::fragmentsForLevel)
+    @Test fun `legacy heart redemption is zero at zero and strictly increases for reachable positive levels`() {
+        assertEquals(BigInteger.ZERO, HeartFragmentData.legacyRedemption(0))
+        val values = (1..30).map { HeartFragmentData.legacyRedemption(it).longValueExact() }
         values.zipWithNext().forEach { (lower, higher) -> assertTrue(higher > lower) }
         assertEquals(listOf(1L, 2L, 3L, 4L, 6L), values.take(5))
-        assertEquals(124, HeartFragmentData.fragmentsForLevel(20))
-        assertEquals(BigInteger("147573952589676412924"), HeartFragmentData.fragmentsForLevelBig(260))
-        assertEquals(62, HeartFragmentData.fragmentsForLevel(20, 2))
-        assertEquals(721, HeartFragmentData.fragmentsForLevel(30))
+        assertEquals(124, HeartFragmentData.legacyRedemption(20).longValueExact())
+        assertEquals(BigInteger("147573952589676412924"), HeartFragmentData.legacyRedemption(260))
+        assertEquals(62, HeartFragmentData.legacyRedemption(20, 2).longValueExact())
+        assertEquals(721, HeartFragmentData.legacyRedemption(30).longValueExact())
+    }
+
+    @Test fun `new curve floors at the exact threshold and rewards a developed life over level one farming`() {
+        val values = (0..100).map(HeartFragmentData::fragmentsForLevel)
+        assertEquals(listOf(0L, 0L, 0L, 0L, 1L, 1L), values.take(6))
+        values.zipWithNext().forEach { (lower, higher) -> assertTrue(higher >= lower) }
+        assertEquals(12L, values[20])
+        assertEquals(6L, HeartFragmentData.fragmentsForLevel(20, 2))
+        assertEquals(28L, values[30])
+        assertTrue(values[30] > (1395 / 7) * values[1])
+        assertEquals(BigInteger("147573952589676412924"), HeartFragmentData.fragmentsForLevelBig(650))
     }
 
     @Test fun `overflow is explicit instead of a silent fragment clamp`() {
@@ -27,7 +38,7 @@ class HeartFragmentDataTest {
         assertEquals(32, HeartFragmentData.lpPerTick(32))
     }
 
-    @Test fun `developed deaths outperform equal XP shallow deaths including earlier LP`() {
+    @Test fun `legacy developed hearts outperform equal XP shallow hearts including earlier LP`() {
         // Accounting model from blood-economics.md: earn XP evenly over one hour, with
         // shallow deaths evenly spaced throughout it; compare LP available through the
         // end of the following hour. This captures the extra production time from earlier
@@ -37,7 +48,7 @@ class HeartFragmentDataTest {
         fun lpInWindow(levels: List<Int>): Long {
             val shallowDeathInterval = ticksPerHour / levels.size
             return levels.mapIndexed { index, level ->
-                val fragments = HeartFragmentData.fragmentsForLevel(level)
+                val fragments = HeartFragmentData.legacyRedemption(level).longValueExact()
                 val ticksAvailable = ticksPerHour + (ticksPerHour - (index + 1) * shallowDeathInterval)
                 HeartFragmentData.lpPerTick(fragments) * ticksAvailable
             }.sum()

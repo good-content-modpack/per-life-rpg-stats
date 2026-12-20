@@ -61,7 +61,7 @@ public final class FragmentEntitlementGameTests {
     public static void serverDeathCloneRetainsFullInventoryEntitlement(GameTestHelper helper) {
         helper.assertTrue(StillBeatingHeartAltarHandler.INSTANCE.isBloodMagicLoaded(),
                 "Blood Magic provider absent: a gated-off death is not entitlement coverage");
-        // Independent expected value: for level 4, ceil(4 * (2^(4/4) - 1)) = 4.
+        // Independent expected value: for level 10, floor(4 * (2^(10/10) - 1)) = 4.
         // Refuse another server config rather than reuse the production calculation as an oracle.
         helper.assertTrue(HeartFragmentConfig.INSTANCE.entitlementScale() == 4,
                 "Fixture requires the reviewed default heart entitlement scale 4");
@@ -110,7 +110,7 @@ public final class FragmentEntitlementGameTests {
             original.teleportTo(helper.getLevel(), site.getX() + .5, site.getY(), site.getZ() + .5, 0, 0);
             helper.assertTrue(server.getPlayerList().getPlayer(id) == original,
                     "PlayerList did not register the ordinary server player");
-            original.experienceLevel = 4;
+            original.experienceLevel = 10;
             original.setHealth(1.0F);
             helper.assertTrue(HeartFragmentEntitlements.INSTANCE.nextPending(original.getPersistentData()) == null,
                     "New actor already carried a heart entitlement");

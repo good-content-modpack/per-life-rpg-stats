@@ -13,7 +13,7 @@ class HeartFragmentEntitlementsTest {
     fun `final death capture has one UUID entitlement across retry and reload`() {
         val playerData = CompoundTag()
         val id = UUID.randomUUID()
-        HeartFragmentEntitlements.captureFinalDeath(playerData, 20, id)
+        HeartFragmentEntitlements.captureFinalDeath(playerData, 50, id)
 
         val entitlement = HeartFragmentEntitlements.finalizeCapturedDeath(playerData)!!
         assertEquals(id, entitlement.id)
@@ -21,6 +21,19 @@ class HeartFragmentEntitlementsTest {
         assertTrue(HeartFragmentEntitlements.enqueue(playerData, entitlement))
         assertFalse(HeartFragmentEntitlements.enqueue(playerData, entitlement))
         assertEquals(listOf(entitlement.copy(sequence = 1)), HeartFragmentEntitlements.pending(playerData.copy()))
+    }
+
+    @Test
+    fun `confirmed deaths use the rounded down ten level curve with no minimum`() {
+        for ((level, expected) in mapOf(0 to 0, 1 to 0, 2 to 0, 3 to 0, 4 to 1, 5 to 1, 8 to 2,
+            10 to 4, 15 to 7, 20 to 12, 25 to 18, 30 to 28, 40 to 60, 60 to 252, 100 to 4092)) {
+            val data = CompoundTag()
+            HeartFragmentEntitlements.captureFinalDeath(data, level, UUID.randomUUID())
+            val reward = HeartFragmentEntitlements.finalizeCapturedDeath(data)
+            assertEquals(expected.takeIf { it > 0 }?.toBigInteger(), reward?.fragments, "level $level")
+            assertEquals(null, HeartFragmentEntitlements.finalizeCapturedDeath(data))
+        }
+        assertEquals(BigInteger.valueOf(6), HeartFragmentData.fragmentsForLevelBig(20, 2))
     }
 
     @Test
@@ -77,7 +90,7 @@ class HeartFragmentEntitlementsTest {
     @Test
     fun `unrepresentable high level is durably unresolved instead of throwing in death handling`() {
         val data = CompoundTag()
-        HeartFragmentEntitlements.captureFinalDeath(data, 260, UUID.randomUUID())
+        HeartFragmentEntitlements.captureFinalDeath(data, 650, UUID.randomUUID())
 
         val entitlement = HeartFragmentEntitlements.finalizeCapturedDeath(data)!!
         assertEquals(BigInteger("147573952589676412924"), entitlement.fragments)

@@ -63,7 +63,16 @@ object StillBeatingHeartData {
     }
 
     @JvmStatic
-    fun isValid(stack: ItemStack): Boolean = getLevel(stack) > 0
+    fun isValid(stack: ItemStack): Boolean = fragments(stack) > 0 || getLevel(stack) > 0
+
+    fun fragments(stack: ItemStack): Long = getData(stack)?.let(HeartInvestment::read) ?: 0L
+
+    fun createWithFragments(count: Long, item: Item = ModItems.STILL_BEATING_HEART.get()): ItemStack {
+        require(count > 0)
+        return ItemStack(item).apply {
+            orCreateTag.put(DATA_TAG, CompoundTag().apply { HeartInvestment.write(this, count) })
+        }
+    }
 
     @JvmStatic
     fun lpPerTick(level: Int): Int {
@@ -73,5 +82,9 @@ object StillBeatingHeartData {
     }
 
     @JvmStatic
-    fun lpPerTick(stack: ItemStack): Int = lpPerTick(getLevel(stack))
+    fun lpPerTick(stack: ItemStack): Int {
+        val count = fragments(stack)
+        // Blood Magic's entire tank capacity fits in an Int; never truncate the stored count.
+        return if (count > 0) count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else lpPerTick(getLevel(stack))
+    }
 }

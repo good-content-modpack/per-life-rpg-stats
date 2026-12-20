@@ -121,7 +121,7 @@ object HeartFragmentEntitlements {
     fun migrateLegacyPending(data: CompoundTag, stacks: List<LegacyHeart>): Int {
         var migrated = 0
         stacks.forEachIndexed { index, legacy ->
-            val fragments = runCatching { HeartFragmentData.fragmentsForLevelBig(legacy.level) }.getOrNull() ?: return@forEachIndexed
+            val fragments = runCatching { HeartFragmentData.legacyRedemption(legacy.level) }.getOrNull() ?: return@forEachIndexed
             if (fragments <= BigInteger.ZERO) return@forEachIndexed
             val id = UUID.nameUUIDFromBytes((LEGACY_PREFIX + index + ':' + legacy.fingerprint).toByteArray(StandardCharsets.UTF_8))
             if (enqueue(data, Entitlement(id, fragments))) migrated += 1

@@ -13,9 +13,11 @@ import java.util.UUID
 class StillBeatingHeartItem(properties: Properties) : Item(properties) {
     override fun use(level: Level, player: net.minecraft.world.entity.player.Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
         val stack = player.getItemInHand(hand)
+        // Only old level-tagged hearts can be redeemed for loose fragments.
+        if (StillBeatingHeartData.fragments(stack) > 0) return InteractionResultHolder.pass(stack)
         if (level.isClientSide) return InteractionResultHolder.success(stack)
         val serverPlayer = player as? ServerPlayer ?: return InteractionResultHolder.pass(stack)
-        val fragments = runCatching { HeartFragmentData.fragmentsForLevelBig(StillBeatingHeartData.getLevel(stack)) }.getOrNull()
+        val fragments = runCatching { HeartFragmentData.legacyRedemption(StillBeatingHeartData.getLevel(stack)) }.getOrNull()
             ?: return InteractionResultHolder.fail(stack)
         if (fragments <= java.math.BigInteger.ZERO) return InteractionResultHolder.pass(stack)
 
@@ -35,9 +37,15 @@ class StillBeatingHeartItem(properties: Properties) : Item(properties) {
     ) {
         if (StillBeatingHeartData.getData(stack) == null) return
 
+        val installed = StillBeatingHeartData.fragments(stack)
+        if (installed > 0) {
+            tooltip += Component.translatable("item.better_rpg_progression.still_beating_heart.tooltip.output", installed)
+            tooltip += Component.translatable("item.better_rpg_progression.still_beating_heart.tooltip.use")
+            return
+        }
         val level = StillBeatingHeartData.getLevel(stack)
         tooltip += Component.translatable("item.better_rpg_progression.still_beating_heart.tooltip.level", level)
-        val fragments = runCatching { HeartFragmentData.fragmentsForLevelBig(level) }.getOrNull()
+        val fragments = runCatching { HeartFragmentData.legacyRedemption(level) }.getOrNull()
         tooltip += if (fragments == null) {
             Component.translatable("item.better_rpg_progression.still_beating_heart.tooltip.convert_unresolved")
         } else {

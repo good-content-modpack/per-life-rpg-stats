@@ -131,14 +131,6 @@ object CommonForgeEvents {
         }
     }
 
-    @SubscribeEvent
-    fun onLevelTick(event: TickEvent.LevelTickEvent) {
-        if (event.phase != TickEvent.Phase.END || event.level.isClientSide) return
-        val level = event.level as? net.minecraft.server.level.ServerLevel ?: return
-        // Heart fragments are installed into the dedicated heart block; the retired altar-slot
-        // item generator must never fill an altar from this global level tick.
-    }
-
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     fun onLivingDeathCaptureLevel(event: LivingDeathEvent) {
         val player = event.entity as? ServerPlayer ?: return

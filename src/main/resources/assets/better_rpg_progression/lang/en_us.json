@@ -91,6 +91,8 @@
 
   "item.better_rpg_progression.still_beating_heart": "Still Beating Heart",
   "item.better_rpg_progression.heart_fragment": "Heart Fragment",
+  "item.better_rpg_progression.still_beating_heart.tooltip.output": "%1$s fragments • %1$s LP/t in a Blood Altar",
+  "item.better_rpg_progression.still_beating_heart.tooltip.use": "Combine with hearts or fragments. Remove from the altar to craft.",
   "item.better_rpg_progression.still_beating_heart.tooltip.level": "Stored XP level: %s",
   "item.better_rpg_progression.still_beating_heart.tooltip.convert": "Right-click to convert: %s Heart Fragments",
   "item.better_rpg_progression.still_beating_heart.tooltip.convert_unresolved": "Conversion exceeds the current fragment carrier",
@@ -198,7 +200,5 @@
   "tooltip.better_rpg_progression.main_effect": "Effect",
   "tooltip.better_rpg_progression.bonus_effect": "Effect",
   "tooltip.better_rpg_progression.now_next": "%s now, %s next",
-  "tooltip.better_rpg_progression.no_effects": "No effect configured",
-  "block.better_rpg_progression.heart_block": "Heart Block",
-  "item.better_rpg_progression.heart_block.fragments": "%s installed fragments (1 LP/t each)"
+  "tooltip.better_rpg_progression.no_effects": "No effect configured"
 }

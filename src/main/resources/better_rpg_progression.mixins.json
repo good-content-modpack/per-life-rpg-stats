@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "refmap": "better_rpg_progression.refmap.json",
   "mixins": [
+    "BloodAltarMixin",
     "FoodDataMixin",
     "EntityAirSupplyMixin",
     "LivingEntityEffectMixin",

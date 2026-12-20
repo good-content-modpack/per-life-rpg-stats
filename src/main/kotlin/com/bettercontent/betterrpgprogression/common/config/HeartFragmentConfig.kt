@@ -7,7 +7,7 @@ object HeartFragmentConfig {
     const val DEFAULT_ENTITLEMENT_SCALE = 4
     private val builder = ForgeConfigSpec.Builder()
     private val entitlementScaleValue = builder
-        .comment("Multiplier for final-death heart fragments: ceil(scale * (2^(level / 4) - 1)).")
+        .comment("Multiplier for final-death heart fragments: floor(scale * (2^(level / 10) - 1)).")
         .defineInRange("heart_fragments.entitlement_scale", DEFAULT_ENTITLEMENT_SCALE, 1, 1_000_000)
     val SPEC: ForgeConfigSpec = builder.build()
 
