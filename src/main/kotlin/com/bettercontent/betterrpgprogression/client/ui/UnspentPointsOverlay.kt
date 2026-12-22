@@ -13,7 +13,7 @@ import net.minecraftforge.fml.common.Mod
 
 @Mod.EventBusSubscriber(modid = RpgStatsMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = [Dist.CLIENT])
 object UnspentPointsOverlay {
-    @JvmStatic
+    // Kotlin for Forge registers the object instance, so Forge needs a non-static listener.
     @SubscribeEvent
     fun contribute(event: PersistentNotices) {
         val mc = Minecraft.getInstance()
