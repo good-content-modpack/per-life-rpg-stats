@@ -1,4 +1,4 @@
-# Better RPG Progression — playtest qualification inventory
+# Per-Life RPG Stats — playtest qualification inventory
 
 Authoring inventory, **not an execution report or a release sign-off**. The selected pack reference is build 69; this checkout's source, its locally built artifacts, and that candidate's installed JAR are different provenance until hashes and manifests establish an exact match. No tests, builds, GameTests, clients, or pack tiers were run for this document. Do not treat the friends' Lineage world as already started.
 
