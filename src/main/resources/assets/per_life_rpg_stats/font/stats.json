@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "per_life_rpg_stats:gui/stat_badges.png",
+      "ascent": 16,
+      "height": 18,
+      "chars": [
+        ""
+      ]
+    }
+  ]
+}

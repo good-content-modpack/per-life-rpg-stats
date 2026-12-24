@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "per_life_rpg_stats:item/still_beating_heart"
+  }
+}

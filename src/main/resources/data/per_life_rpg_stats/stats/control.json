@@ -1,0 +1,12 @@
+{
+  "name_key": "stat.per_life_rpg_stats.control",
+  "order": 50,
+  "icon": "⊕",
+  "color": "#8E5BB7",
+  "effects": [
+    {"type":"attribute","attribute":"per_life_rpg_stats:arrow_spread_reduction","operation":"add","curve":{"type":"hyperbola","cap":0.18,"k":10.0},"is_primary":false,"display_as_percent":true},
+    {"type":"attribute","attribute":"per_life_rpg_stats:dispersion_reduction","operation":"add","curve":{"type":"hyperbola","cap":0.18,"k":10.0},"is_primary":false,"display_as_percent":true,"requires_mod":"tacz"},
+    {"type":"attribute","attribute":"per_life_rpg_stats:recoil_reduction","operation":"add","curve":{"type":"hyperbola","cap":0.12,"k":10.0},"is_primary":false,"display_as_percent":true,"requires_mod":"tacz"},
+    {"type":"attribute","attribute":"goety:casting_speed","operation":"add","curve":{"type":"hyperbola","cap":0.08,"k":10.0},"is_primary":false,"display_as_percent":true,"requires_mod":"goety"}
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.goodcontent.perliferpgstats.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "per_life_rpg_stats.refmap.json",
+  "mixins": [
+    "BloodAltarMixin",
+    "FoodDataMixin",
+    "EntityAirSupplyMixin",
+    "LivingEntityEffectMixin",
+    "PlayerMixin",
+    "ProjectileFocusMixin",
+    "TaczDispersionMixin",
+    "ThirstPlayerMixin"
+  ],
+  "client": [
+    "TaczCameraSetupMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

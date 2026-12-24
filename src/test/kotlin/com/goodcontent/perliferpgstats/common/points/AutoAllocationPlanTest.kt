@@ -1,0 +1,74 @@
+package com.goodcontent.perliferpgstats.common.points
+
+import com.goodcontent.perliferpgstats.common.data.PlayerStats
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class AutoAllocationPlanTest {
+    private val admitted = mapOf("per_life_rpg_stats:power" to -1, "per_life_rpg_stats:motion" to 2)
+
+    @Test
+    fun `plan spends only points assigned to the levels earned`() {
+        val stats = PlayerStats().apply { unspentPoints = 5 }
+        assertTrue(AutoAllocationPlan.replace(stats, true,
+            listOf("per_life_rpg_stats:motion", "", "per_life_rpg_stats:power", "per_life_rpg_stats:motion", "per_life_rpg_stats:motion"), admitted))
+        assertEquals(mapOf("per_life_rpg_stats:motion" to 2, "per_life_rpg_stats:power" to 1),
+            AutoAllocationPlan.apply(stats, admitted, 1, 5))
+        assertEquals(2, stats.unspentPoints)
+        assertEquals(mapOf("per_life_rpg_stats:motion" to 2, "per_life_rpg_stats:power" to 1), stats.allocations)
+    }
+
+    @Test
+    fun `invalid replacement cannot alter an existing plan`() {
+        val stats = PlayerStats().apply { autoAllocationPlan += "per_life_rpg_stats:power"; autoAllocationEnabled = true }
+        assertFalse(AutoAllocationPlan.replace(stats, true, listOf("per_life_rpg_stats:power", "missing:stat"), admitted))
+        assertTrue(stats.autoAllocationEnabled)
+        assertEquals(listOf("per_life_rpg_stats:power"), stats.autoAllocationPlan)
+    }
+
+    @Test
+    fun `retired build and body part IDs are rejected instead of silently migrated`() {
+        val stats = PlayerStats().apply { autoAllocationPlan += "per_life_rpg_stats:power" }
+        assertFalse(AutoAllocationPlan.replace(stats, true, listOf("per_life_rpg_stats:vanguard"), admitted))
+        assertFalse(AutoAllocationPlan.replace(stats, true, listOf("per_life_rpg_stats:arms"), admitted))
+        assertEquals(listOf("per_life_rpg_stats:power"), stats.autoAllocationPlan)
+    }
+
+    @Test
+    fun `death keeps the new character plan while wiping Life allocations`() {
+        val stats = PlayerStats().apply {
+            autoAllocationEnabled = true
+            autoAllocationCursor = 1
+            autoAllocationPlan += listOf("per_life_rpg_stats:power", "per_life_rpg_stats:motion")
+            allocations["per_life_rpg_stats:power"] = 9
+            unspentPoints = 2
+        }
+        stats.resetForDeath(0)
+        assertTrue(stats.autoAllocationEnabled)
+        assertEquals(1, stats.autoAllocationCursor)
+        assertEquals(listOf("per_life_rpg_stats:power", "per_life_rpg_stats:motion"), stats.autoAllocationPlan)
+        assertTrue(stats.allocations.isEmpty())
+    }
+
+    @Test
+    fun `a new automatic award does not consume previously saved Life points`() {
+        val stats = PlayerStats().apply { unspentPoints = 4 }
+        assertTrue(AutoAllocationPlan.replace(stats, true, listOf("per_life_rpg_stats:power"), admitted))
+        AutoAllocationPlan.apply(stats, admitted, 1, 1)
+        assertEquals(3, stats.unspentPoints)
+        assertEquals(1, stats.allocations["per_life_rpg_stats:power"])
+    }
+
+    @Test
+    fun `old saved preference cannot spend or remap a point on new level`() {
+        val stats = PlayerStats().apply {
+            unspentPoints = 2; autoAllocationEnabled = true
+            autoAllocationPlan += listOf("per_life_rpg_stats:vanguard", "per_life_rpg_stats:power")
+        }
+        assertEquals(mapOf("per_life_rpg_stats:power" to 1), AutoAllocationPlan.apply(stats, admitted, 1, 2))
+        assertEquals(1, stats.unspentPoints)
+        assertFalse(stats.allocations.containsKey("per_life_rpg_stats:vanguard"))
+    }
+}

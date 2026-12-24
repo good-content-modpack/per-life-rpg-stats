@@ -24,7 +24,7 @@ ordering="NONE"
 side="BOTH"
 
 [[dependencies.${mod_id}]]
-modId="better_gameplay_notices"
+modId="hud_notifications"
 mandatory=true
 versionRange="[1.0.1,)"
 ordering="AFTER"

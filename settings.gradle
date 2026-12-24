@@ -15,4 +15,4 @@ pluginManagement {
     }
 }
 
-rootProject.name = 'better-rpg-progression'
+rootProject.name = 'per-life-rpg-stats'

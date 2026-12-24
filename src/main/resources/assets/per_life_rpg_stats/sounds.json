@@ -1,0 +1,7 @@
+{
+  "aspect.power": { "sounds": ["per_life_rpg_stats:aspect/impact"] },
+  "aspect.motion": { "sounds": ["per_life_rpg_stats:aspect/mobility"] },
+  "aspect.endurance": { "sounds": ["per_life_rpg_stats:aspect/endurance"] },
+  "aspect.renewal": { "sounds": ["per_life_rpg_stats:aspect/renewal"] },
+  "aspect.control": { "sounds": ["per_life_rpg_stats:aspect/control"] }
+}
