@@ -203,7 +203,15 @@ public final class FragmentEntitlementGameTests {
                     "Creative reuse of a legacy heart must not generate an entitlement");
             replacement.setGameMode(GameType.SURVIVAL);
             replacement.getInventory().setItem(0, ItemStack.EMPTY);
-            replacement.doTick();
+            // Manual doTick bypasses the world tick that advances Entity.tickCount.
+            // Allow one bounded no-capacity retry window and then another for duplication.
+            for (int tick = 0; tick < 20; tick++) {
+                replacement.tickCount++;
+                replacement.doTick();
+            }
+            helper.assertTrue(replacement.getInventory().countItem(fragment) == 4,
+                    "Survival payout must arrive within the 20-tick retry window");
+            replacement.tickCount += 20;
             replacement.doTick(); // A later retry must not duplicate the payout.
             helper.assertTrue(replacement.getInventory().countItem(fragment) == 4
                             && HeartFragmentEntitlements.INSTANCE.pending(replacement.getPersistentData()).isEmpty(),
