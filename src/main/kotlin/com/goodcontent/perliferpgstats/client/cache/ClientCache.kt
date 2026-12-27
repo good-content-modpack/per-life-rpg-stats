@@ -1,12 +1,18 @@
 package com.goodcontent.perliferpgstats.client.cache
 
+import com.goodcontent.perliferpgstats.common.data.ManualAllocationStamp
+import com.goodcontent.perliferpgstats.common.network.packets.AutoPlanReceipt
+import com.goodcontent.perliferpgstats.common.network.packets.ManualAllocationReceipt
+
 data class ClientStatsSnapshot(
     val unspent: Int = 0,
     val lifePeak: Int = 0,
     val allocations: Map<String, Int> = emptyMap(),
     val autoAllocationEnabled: Boolean = false,
     val autoAllocationPlan: List<String> = emptyList(),
-    val autoAllocationCursor: Int = 0
+    val autoAllocationCursor: Int = 0,
+    val autoAllocationRevision: Long = 0L,
+    val manualBasis: ManualAllocationStamp? = null
 )
 
 data class ClientCurveDef(
@@ -39,4 +45,6 @@ data class ClientStatDef(
 object ClientCache {
     @Volatile var defs: List<ClientStatDef> = emptyList()
     @Volatile var stats: ClientStatsSnapshot = ClientStatsSnapshot()
+    @Volatile var planReceipt: AutoPlanReceipt? = null
+    @Volatile var manualReceipt: ManualAllocationReceipt? = null
 }

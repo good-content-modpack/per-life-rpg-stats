@@ -90,7 +90,7 @@ internal class StatsAllocationDraft(
     val spent get() = initialUnspent - unspent
     fun points(id: String) = allocations[id] ?: 0
     fun pending(id: String) = points(id) - (original[id] ?: 0)
-    fun canAdd(id: String, cap: Int) = unspent > 0 && (cap < 0 || points(id) < cap)
+    fun canAdd(id: String, cap: Int) = unspent > 0 && points(id) < Int.MAX_VALUE && (cap < 0 || points(id) < cap)
     fun add(id: String, cap: Int): Boolean {
         if (!canAdd(id, cap)) return false
         allocations[id] = points(id) + 1
@@ -104,6 +104,21 @@ internal class StatsAllocationDraft(
         unspent++
         return true
     }
+    fun deltas(): Map<String, Int> = allocations.keys.associateWith(::pending).filterValues { it > 0 }
+
+    fun restoreDeltas(deltas: Map<String, Int>, caps: Map<String, Int>): Boolean {
+        if (spent != 0) return false
+        val cost = deltas.values.sumOf(Int::toLong)
+        if (cost > unspent || deltas.any { (id, amount) ->
+                val cap = caps[id] ?: return@any true
+                val result = points(id).toLong() + amount
+                amount <= 0 || result > Int.MAX_VALUE || (cap >= 0 && result > cap)
+            }) return false
+        for ((id, amount) in deltas) allocations[id] = points(id) + amount
+        unspent -= cost.toInt()
+        return true
+    }
+
     fun reset() {
         allocations.clear()
         allocations.putAll(original)

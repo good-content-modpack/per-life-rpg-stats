@@ -5,11 +5,17 @@ import com.goodcontent.perliferpgstats.client.cache.ClientCurveDef
 import com.goodcontent.perliferpgstats.client.cache.ClientEffectDef
 import com.goodcontent.perliferpgstats.client.cache.ClientStatDef
 import com.goodcontent.perliferpgstats.common.config.json.AttributeEffect
+import com.goodcontent.perliferpgstats.common.config.json.CurveDef
 import com.goodcontent.perliferpgstats.common.config.json.StatDefinition
 import com.goodcontent.perliferpgstats.common.attribute.EffectAvailability
+import com.goodcontent.perliferpgstats.common.salience.AspectIdentity
+import io.netty.handler.codec.DecoderException
 import net.minecraft.network.FriendlyByteBuf
+import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.entity.ai.attributes.AttributeModifier
 import net.minecraftforge.api.distmarker.Dist
 import net.minecraftforge.fml.DistExecutor
+import net.minecraftforge.network.NetworkDirection
 import net.minecraftforge.network.NetworkEvent
 import java.util.function.Supplier
 
@@ -87,28 +93,39 @@ data class S2CStatDefsSync(
         }
 
         fun decode(buf: FriendlyByteBuf): S2CStatDefsSync {
-            val n = buf.readVarInt()
+            // Six single-byte minima per definition; 46 per effect before UTF contents.
+            val n = StatsWireBounds.readCount(buf, StatsWireBounds.statCount, 6, "stat definition")
             val list = ArrayList<ClientStatDef>(n)
+            val seen = HashSet<String>(n)
             repeat(n) {
-                val id = buf.readUtf(32767)
-                val nameKey = buf.readUtf(32767)
+                val id = buf.readUtf(StatsWireBounds.MAX_FIELD)
+                if (AspectIdentity.fromStatId(id) == null || !seen.add(id)) throw DecoderException("Invalid or repeated stat definition")
+                val nameKey = buf.readUtf(StatsWireBounds.MAX_FIELD)
                 val maxPoints = buf.readVarInt()
-                val icon = buf.readUtf(32767)
+                if (maxPoints < -1) throw DecoderException("Invalid stat point limit")
+                val icon = buf.readUtf(StatsWireBounds.MAX_FIELD)
                 val color = buf.readVarInt()
-                val eN = buf.readVarInt()
+                val eN = StatsWireBounds.readCount(buf, StatsWireBounds.MAX_EFFECTS_PER_STAT, 46, "stat effect")
                 val effs = ArrayList<ClientEffectDef>(eN)
+                val targets = HashSet<ResourceLocation>(eN)
                 repeat(eN) {
-                    val attr = buf.readUtf(32767)
+                    val attr = buf.readUtf(StatsWireBounds.MAX_FIELD)
+                    val parsedAttr = ResourceLocation.tryParse(attr)
                     val op = buf.readVarInt()
+                    if (parsedAttr == null || parsedAttr.path.isEmpty() || op !in AttributeModifier.Operation.entries.indices || !targets.add(parsedAttr)) {
+                        throw DecoderException("Invalid or repeated attribute effect")
+                    }
                     val isPrimary = buf.readBoolean()
                     val displayAsPercent = buf.readBoolean()
                     val available = buf.readBoolean()
-                    val t = buf.readUtf(32767)
+                    val t = buf.readUtf(StatsWireBounds.MAX_CURVE_TYPE)
                     val cap = buf.readDouble()
                     val k = buf.readDouble()
                     val per = buf.readDouble()
                     val min = buf.readDouble()
                     val max = buf.readDouble()
+                    try { CurveDef(t, cap, k, per, min, max) }
+                    catch (error: IllegalArgumentException) { throw DecoderException("Invalid stat effect curve", error) }
                     effs += ClientEffectDef(
                         attr,
                         op,
@@ -120,18 +137,21 @@ data class S2CStatDefsSync(
                 }
                 list += ClientStatDef(id, nameKey, maxPoints, effs, icon, color)
             }
+            StatsWireBounds.requireFrameEnd(buf)
             return S2CStatDefsSync(list)
         }
 
         fun handle(msg: S2CStatDefsSync, ctx: Supplier<NetworkEvent.Context>) {
-            ctx.get().enqueueWork {
+            val context = ctx.get()
+            context.packetHandled = true
+            if (context.direction != NetworkDirection.PLAY_TO_CLIENT) return
+            context.enqueueWork {
                 DistExecutor.unsafeRunWhenOn(Dist.CLIENT) {
                     Runnable {
                         ClientCache.defs = msg.defs
                     }
                 }
             }
-            ctx.get().packetHandled = true
         }
     }
 }

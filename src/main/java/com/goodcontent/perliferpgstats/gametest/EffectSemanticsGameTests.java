@@ -90,19 +90,28 @@ public final class EffectSemanticsGameTests {
     public static void reprojectionClearsRemovedOwnedEffectsOnly(GameTestHelper helper) {
         var player = FakePlayerFactory.get(helper.getLevel(), new com.mojang.authlib.GameProfile(
                 java.util.UUID.fromString("f0683470-024e-46ef-9293-a5598eafbf24"), "ProjectionTest"));
-        var attribute = player.getAttribute(ModAttributes.INSTANCE.getOUTGOING_DAMAGE().get());
-        var owned = java.util.UUID.fromString("6b9a120f-1300-4739-9bb7-6b179236d631");
+        var instance = player.getAttribute(ModAttributes.INSTANCE.getOUTGOING_DAMAGE().get());
+        var attributeId = net.minecraftforge.registries.ForgeRegistries.ATTRIBUTES.getKey(instance.getAttribute());
+        String stat = "per_life_rpg_stats:removed_definition";
+        String name = "per_life_rpg_stats:" + stat;
+        var owned = com.goodcontent.perliferpgstats.common.attribute.ModifierUuids.INSTANCE.uuidFor(stat, attributeId.toString());
         var foreign = java.util.UUID.fromString("948ca86f-3232-49fa-a27b-26fde94defec");
-        attribute.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(
-                owned, "per_life_rpg_stats:removed_definition", .3,
-                net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.MULTIPLY_BASE));
-        attribute.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(
-                foreign, "other_owner", .2,
-                net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.MULTIPLY_BASE));
-        com.goodcontent.perliferpgstats.common.attribute.StatAttributeProjector.INSTANCE.reapply(player);
-        helper.assertTrue(attribute.getModifier(owned) == null, "Removed RPG projection survived reprojection");
-        helper.assertTrue(attribute.getModifier(foreign) != null, "Reprojection removed another owner's modifier");
-        attribute.removeModifier(foreign);
+        var samePrefix = java.util.UUID.fromString("6b9a120f-1300-4739-9bb7-6b179236d631");
+        var operation = net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.MULTIPLY_BASE;
+        try {
+            instance.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(owned, name, .3, operation));
+            instance.addTransientModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(foreign, "other_owner", .2, operation));
+            instance.addPermanentModifier(new net.minecraft.world.entity.ai.attributes.AttributeModifier(samePrefix, name, .1, operation));
+            var permanentBefore = instance.save();
+            com.goodcontent.perliferpgstats.common.attribute.StatAttributeProjector.INSTANCE.reapply(player);
+            helper.assertTrue(instance.getModifier(owned) == null, "Removed RPG projection survived reprojection");
+            helper.assertTrue(instance.getModifier(foreign) != null, "Reprojection removed another owner's modifier");
+            helper.assertTrue(permanentBefore.equals(instance.save()), "Reprojection changed a foreign permanent modifier sharing the prefix");
+        } finally {
+            instance.removeModifier(owned);
+            instance.removeModifier(foreign);
+            instance.removeModifier(samePrefix);
+        }
         helper.succeed();
     }
 

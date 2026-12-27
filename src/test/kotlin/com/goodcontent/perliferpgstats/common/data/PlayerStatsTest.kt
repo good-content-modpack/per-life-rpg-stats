@@ -73,6 +73,29 @@ class PlayerStatsTest {
     }
 
     @Test
+    fun `invalid saved counters baseline against current XP without altering earned allocation`() {
+        val good = PlayerStats().apply {
+            lifePeakLevel = 42
+            unspentPoints = 3
+            allocations["per_life_rpg_stats:vanguard"] = 8
+        }
+        val invalid = good.serializeNBT().apply {
+            putInt("lifePeakLevel", Int.MIN_VALUE)
+            putInt("unspentPoints", -9)
+        }
+        val restored = PlayerStats().apply { deserializeNBT(invalid) }
+        val reopened = PlayerStats().apply { deserializeNBT(restored.serializeNBT()) }
+        reopened.rebaselineInvalidPeak(17)
+        assertEquals(17, reopened.lifePeakLevel)
+        assertEquals(0, reopened.unspentPoints)
+        assertEquals(good.allocations, reopened.allocations)
+        reopened.rebaselineInvalidPeak(18)
+        assertEquals(17, reopened.lifePeakLevel, "the subsequent earned level must not be swallowed")
+        val healthy = PlayerStats().apply { deserializeNBT(good.serializeNBT()); rebaselineInvalidPeak(24) }
+        assertEquals(good.serializeNBT(), healthy.serializeNBT())
+    }
+
+    @Test
     fun `save round trip retains Life ledger and independent auto plan`() {
         val stats = PlayerStats().apply {
             lifePeakLevel = 42

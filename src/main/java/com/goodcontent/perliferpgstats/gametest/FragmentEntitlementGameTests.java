@@ -4,6 +4,8 @@ import com.goodcontent.perliferpgstats.RpgStatsMod;
 import com.goodcontent.perliferpgstats.common.config.HeartFragmentConfig;
 import com.goodcontent.perliferpgstats.common.event.StillBeatingHeartAltarHandler;
 import com.goodcontent.perliferpgstats.common.item.HeartFragmentEntitlements;
+import com.goodcontent.perliferpgstats.common.item.ModItems;
+import com.goodcontent.perliferpgstats.common.item.StillBeatingHeartData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.registries.ForgeRegistries;
 import com.mojang.authlib.GameProfile;
@@ -17,7 +19,6 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.ReferenceCountUtil;
 import java.io.IOException;
 import java.math.BigInteger;
-import java.util.ArrayList;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -25,10 +26,10 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestServer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.DamageTypeTags;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.network.Connection;
@@ -44,6 +45,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -57,15 +59,34 @@ import net.minecraftforge.network.NetworkHooks;
 public final class FragmentEntitlementGameTests {
     private FragmentEntitlementGameTests() {}
 
+    private static void requireDisposableWorld(MinecraftServer server) {
+        var token = System.getProperty("per_life_rpg_stats.nativeFixtureToken", "");
+        try {
+            Path directory = Path.of("").toAbsolutePath().normalize();
+            Path receipt = directory.resolve(".per-life-rpg-stats-fixture");
+            Path world = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+            if (!(server instanceof GameTestServer) || !UUID.fromString(token).toString().equals(token)
+                    || !directory.endsWith(Path.of("gametest", token)) || !directory.equals(directory.toRealPath())
+                    || !directory.resolve("per-life-rpg-stats-test-world").equals(world) || !world.equals(world.toRealPath())
+                    || !Files.isRegularFile(receipt, LinkOption.NOFOLLOW_LINKS) || Files.size(receipt) != token.length()
+                    || !Files.readString(receipt).equals(token)) {
+                throw new IllegalStateException("Entitlement GameTest requires the repo's fresh native fixture");
+            }
+        } catch (IOException | IllegalArgumentException unavailable) {
+            throw new IllegalStateException("Cannot verify disposable entitlement GameTest world", unavailable);
+        }
+    }
+
     @GameTest(template = "empty", timeoutTicks = 80)
     public static void serverDeathCloneRetainsFullInventoryEntitlement(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        requireDisposableWorld(server);
         helper.assertTrue(StillBeatingHeartAltarHandler.INSTANCE.isBloodMagicLoaded(),
                 "Blood Magic provider absent: a gated-off death is not entitlement coverage");
         // Independent expected value: for level 10, floor(4 * (2^(10/10) - 1)) = 4.
         // Refuse another server config rather than reuse the production calculation as an oracle.
         helper.assertTrue(HeartFragmentConfig.INSTANCE.entitlementScale() == 4,
                 "Fixture requires the reviewed default heart entitlement scale 4");
-        MinecraftServer server = helper.getLevel().getServer();
         UUID id = UUID.randomUUID();
         GameProfile profile = new GameProfile(id, "HeartDeathTest");
         Path data = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(id + ".dat");
@@ -93,6 +114,7 @@ public final class FragmentEntitlementGameTests {
         });
         ServerPlayer original = new ServerPlayer(server, helper.getLevel(), profile);
         FullInventoryOnClone fill = new FullInventoryOnClone(id, original, fragment);
+        ItemEntity existing = new ItemEntity(helper.getLevel(), 0, 0, 0, new ItemStack(fragment));
         try {
             helper.assertTrue(connection.channel() == channel && channel.isActive(),
                     "Synthetic transport not attached to the normal ServerPlayer");
@@ -108,6 +130,9 @@ public final class FragmentEntitlementGameTests {
             original.setGameMode(GameType.SURVIVAL);
             BlockPos site = helper.absolutePos(new BlockPos(2, 2, 2));
             original.teleportTo(helper.getLevel(), site.getX() + .5, site.getY(), site.getZ() + .5, 0, 0);
+            existing.setPos(original.position());
+            existing.setNeverPickUp();
+            helper.assertTrue(helper.getLevel().addFreshEntity(existing), "Could not install the fixture-owned preexisting item");
             helper.assertTrue(server.getPlayerList().getPlayer(id) == original,
                     "PlayerList did not register the ordinary server player");
             original.experienceLevel = 10;
@@ -119,6 +144,18 @@ public final class FragmentEntitlementGameTests {
             var fatal = helper.getLevel().damageSources().fellOutOfWorld();
             helper.assertTrue(fatal.is(DamageTypeTags.BYPASSES_INVULNERABILITY),
                     "Fixture cannot bypass native spawn protection without mutating its timer");
+            var cancellation = new LateDeathCancellation(original);
+            MinecraftForge.EVENT_BUS.register(cancellation);
+            try { original.hurt(fatal, 2.0F); }
+            finally { MinecraftForge.EVENT_BUS.unregister(cancellation); }
+            helper.assertTrue(cancellation.observed, "Fixture did not cancel a genuine death event at LOWEST");
+            original.setHealth(1.0F);
+            original.doTick();
+            helper.assertTrue(HeartFragmentEntitlements.INSTANCE.nextPending(original.getPersistentData()) == null
+                            && original.getInventory().countItem(fragment) == 0,
+                    "A surviving actor must not receive a reward for an event cancelled by a later listener");
+            original.invulnerableTime = 0;
+            original.experienceLevel = 10;
             MinecraftForge.EVENT_BUS.register(fill);
             helper.assertTrue(original.hurt(fatal, 2.0F) && original.isDeadOrDying(),
                     "Actual bypass-invulnerability fatal server damage did not reach final death");
@@ -133,12 +170,8 @@ public final class FragmentEntitlementGameTests {
                     "Death-screen ticks must leave the exact reward pending, not pay the discarded inventory");
             // This observer fills the NEW actor during the actual Forge Clone event. It never
             // posts a synthetic Clone/Respawn/Death event or calls the production handler.
-            ServerPlayer replacement;
-            try {
-                replacement = server.getPlayerList().respawn(original, false);
-            } finally {
-                MinecraftForge.EVENT_BUS.unregister(fill);
-            }
+            ServerPlayer replacement = server.getPlayerList().respawn(original, false);
+            fill.actor = replacement;
             helper.assertTrue(fill.observed && replacement != original
                             && server.getPlayerList().getPlayer(id) == replacement,
                     "PlayerList did not run the native death clone and respawn lifecycle");
@@ -152,19 +185,37 @@ public final class FragmentEntitlementGameTests {
             helper.assertTrue(pending.size() == 1 && pending.get(0).getId().equals(entitlement)
                             && BigInteger.valueOf(4).equals(pending.get(0).getFragments()),
                     "Clone and full-inventory respawn must retain the one exact pending entitlement");
+            replacement.setGameMode(GameType.CREATIVE);
+            helper.assertTrue(replacement.getAbilities().instabuild, "Fixture did not establish creative insertion behavior");
+            replacement.doTick();
+            helper.assertTrue(pending.equals(HeartFragmentEntitlements.INSTANCE.pending(replacement.getPersistentData()))
+                            && replacement.getInventory().countItem(fragment) == 0,
+                    "Creative full inventory must not consume the exact survival entitlement");
+            replacement.getInventory().setItem(0, ItemStack.EMPTY);
+            replacement.doTick();
+            helper.assertTrue(pending.equals(HeartFragmentEntitlements.INSTANCE.pending(replacement.getPersistentData()))
+                            && replacement.getInventory().countItem(fragment) == 0,
+                    "Creative inventory with space must defer the same entitlement until survival");
+            var legacy = StillBeatingHeartData.createForLevel(10, ModItems.INSTANCE.getSTILL_BEATING_HEART().get());
+            replacement.setItemInHand(InteractionHand.MAIN_HAND, legacy);
+            for (int i = 0; i < 2; i++) legacy.getItem().use(replacement.serverLevel(), replacement, InteractionHand.MAIN_HAND);
+            helper.assertTrue(legacy.getCount() == 1 && pending.equals(HeartFragmentEntitlements.INSTANCE.pending(replacement.getPersistentData())),
+                    "Creative reuse of a legacy heart must not generate an entitlement");
+            replacement.setGameMode(GameType.SURVIVAL);
             replacement.getInventory().setItem(0, ItemStack.EMPTY);
             replacement.doTick();
             replacement.doTick(); // A later retry must not duplicate the payout.
             helper.assertTrue(replacement.getInventory().countItem(fragment) == 4
                             && HeartFragmentEntitlements.INSTANCE.pending(replacement.getPersistentData()).isEmpty(),
                     "The living replacement must receive exactly four fragments once space opens");
+            helper.assertTrue(fill.fragmentDrops == 0 && existing.isAlive(),
+                    "Fixture observation must neither drop a payout nor erase a preexisting nearby fragment");
             helper.succeed();
         } finally {
             MinecraftForge.EVENT_BUS.unregister(fill);
             try {
-                // Only entities observed inside this actor's isolated native death/respawn
-                // window and fixture radius are owned by this test; leave other entities alone.
-                fill.discardOwnedSpawns();
+                // Observation never proves ownership. Clean up only the item we created.
+                if (existing.isAlive()) existing.discard();
                 ServerPlayer current = server.getPlayerList().getPlayer(id);
                 if (current != null) server.getPlayerList().remove(current);
             } finally {
@@ -182,11 +233,23 @@ public final class FragmentEntitlementGameTests {
         }
     }
 
+    private static final class LateDeathCancellation {
+        private final ServerPlayer actor;
+        private boolean observed;
+        private LateDeathCancellation(ServerPlayer actor) { this.actor = actor; }
+
+        @SubscribeEvent(priority = EventPriority.LOWEST)
+        public void cancel(LivingDeathEvent event) {
+            if (event.getEntity() != actor) return;
+            observed = true;
+            event.setCanceled(true);
+        }
+    }
+
     private static final class FullInventoryOnClone {
         private final UUID originalId;
-        private final ServerPlayer actor;
+        private ServerPlayer actor;
         private final Item fragment;
-        private final List<Entity> ownedSpawns = new ArrayList<>();
         private int fragmentDrops;
         private boolean observed;
         private FullInventoryOnClone(UUID originalId, ServerPlayer actor, Item fragment) {
@@ -195,16 +258,12 @@ public final class FragmentEntitlementGameTests {
 
         @SubscribeEvent
         public void observeNativeSpawn(EntityJoinLevelEvent event) {
-            Entity entity = event.getEntity();
-            if (event.getLevel() != actor.level() || entity.distanceToSqr(actor) > 9.0D) return;
-            if (entity instanceof ItemEntity item && item.getItem().is(fragment)) {
+            if (event.loadedFromDisk() || event.getLevel() != actor.level()
+                    || event.getEntity().distanceToSqr(actor) > 9.0D) return;
+            if (event.getEntity() instanceof ItemEntity item && item.getItem().is(fragment)) {
                 fragmentDrops += item.getItem().getCount();
-                ownedSpawns.add(item);
-            } else if (entity instanceof ExperienceOrb) {
-                ownedSpawns.add(entity); // Only the isolated actor's scoped death-XP fixture.
             }
         }
-        void discardOwnedSpawns() { ownedSpawns.forEach(Entity::discard); }
 
         @SubscribeEvent(priority = EventPriority.LOWEST)
         public void fillDuringActualClone(PlayerEvent.Clone event) {

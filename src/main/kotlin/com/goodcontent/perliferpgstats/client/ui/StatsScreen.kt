@@ -9,7 +9,6 @@ import com.goodcontent.perliferpgstats.client.ui.StatsScreenLayoutPolicy.LINE_HE
 import com.goodcontent.perliferpgstats.client.ui.StatsScreenLayoutPolicy.PURPOSE_TOP
 import com.goodcontent.perliferpgstats.client.ui.StatsScreenLayoutPolicy.VALUE_WIDTH
 import com.goodcontent.perliferpgstats.common.network.Network
-import com.goodcontent.perliferpgstats.common.network.packets.C2SApplyStats
 import com.goodcontent.perliferpgstats.common.salience.AspectIdentity
 import com.goodcontent.perliferpgstats.common.sound.ModSounds
 import net.minecraft.client.Minecraft
@@ -25,6 +24,7 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.util.FormattedCharSequence
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraftforge.registries.ForgeRegistries
+import java.util.UUID
 
 /** Compare outcomes first; inspect the underlying provider rows without leaving the draft. */
 class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null) :
@@ -51,8 +51,10 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
             (if (range) 2 else if (equipped) 1 else 0)
     }
     private data class Controls(val def: ClientStatDef, val minus: Button, val plus: Button)
-    private val snapshot = ClientCache.stats
-    private val draft = StatsAllocationDraft(snapshot, ClientCache.defs.mapTo(mutableSetOf()) { it.id })
+    private val edit = StatsManualEditSession(ClientCache.stats, ClientCache.defs)
+    private val snapshot get() = edit.snapshot
+    private val draft get() = edit.draft
+    private var waitTicks = 0
     private lateinit var layout: StatsScreenLayout
     private var showDetails = false
     private var overview = false
@@ -60,11 +62,13 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
     private var controls: List<Controls> = emptyList()
     private var commit: Button? = null
     private var reset: Button? = null
+    private var autoPlan: Button? = null
     private val pulses = mutableMapOf<String, Int>()
 
     override fun init() {
         super.init()
-        val defs = ClientCache.defs
+        edit.observe(ClientCache.stats, ClientCache.defs)
+        val defs = edit.definitions
         val minCardWidth = StatsScreenLayoutPolicy.cardWidth(StatsScreenLayoutPolicy.MIN_WIDTH,
             StatsScreenLayoutPolicy.columns(defs.size))
         // Measure on the narrowest canvas so the footer and controls never cover any effect rows.
@@ -83,18 +87,19 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
             val narrate = { cardNarration(card) }
             val minus = addRenderableWidget(button(text("decrease", name), x + CARD_PADDING, y, 18, 18,
                 Component.literal("−"), narration = narrate) {
-                if (draft.remove(def.id)) refreshButtons()
+                if (!updateAuthority() && edit.editable && draft.remove(def.id)) refreshButtons()
             })
             val plus = addRenderableWidget(button(text("increase", name), x + layout.cardWidth - CARD_PADDING - 18, y,
                 18, 18, Component.literal("+"), narration = narrate) { addPoint(def) })
             Controls(def, minus, plus)
         }
         val actionY = layout.footerTop + StatsScreenLayoutPolicy.FOOTER_HEIGHT - 32
-        addRenderableWidget(button(text("auto_plan"), 16, actionY, 88, 20) {
+        autoPlan = addRenderableWidget(button(text("auto_plan"), 16, actionY, 88, 20) {
             minecraft?.setScreen(AutoAllocationScreen(this))
         })
         reset = addRenderableWidget(button(text("reset_draft"), 112, actionY, 88, 20) {
-            draft.reset()
+            updateAuthority()
+            edit.reset()
             refreshButtons()
         })
         if (hasOverview) addRenderableWidget(button(text(if (overview) "show_details" else "show_properties"), 208, actionY, 104, 20) {
@@ -103,16 +108,19 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
         })
         addRenderableWidget(button(text("back"), layout.width - 204, actionY, 64, 20) { onClose() })
         commit = addRenderableWidget(button(text("commit"), layout.width - 132, actionY, 116, 20, primary = true) {
-            if (draft.spent > 0) {
-                Network.sendToServer(C2SApplyStats(draft.allocations.toMap()))
-                onClose()
+            // Do not submit a just-rebased draft from the same click that first notices
+            // the new basis. Render its updated preview before another Commit.
+            if (!updateAuthority()) edit.begin(UUID.randomUUID())?.let { request ->
+                waitTicks = 0
+                Network.sendToServer(request)
+                refreshButtons()
             }
         })
         refreshButtons()
     }
 
     private fun addPoint(def: ClientStatDef) {
-        if (draft.add(def.id, def.maxPoints)) {
+        if (!updateAuthority() && edit.editable && draft.add(def.id, def.maxPoints)) {
             AspectIdentity.fromStatId(def.id)?.let { aspect ->
                 pulses[def.id] = 8
                 minecraft?.soundManager?.play(SimpleSoundInstance.forUI(ModSounds.forAspect(aspect), 1f, .25f))
@@ -123,20 +131,35 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
 
     private fun refreshButtons() {
         controls.forEach { row ->
-            row.plus.active = draft.canAdd(row.def.id, row.def.maxPoints)
-            row.minus.active = draft.pending(row.def.id) > 0
+            row.plus.active = edit.editable && draft.canAdd(row.def.id, row.def.maxPoints)
+            row.minus.active = edit.editable && draft.pending(row.def.id) > 0
         }
-        commit?.active = draft.spent > 0
+        commit?.active = edit.canSubmit
+        autoPlan?.active = !edit.waiting
         commit?.message = when (draft.spent) {
             0 -> text("commit")
             1 -> text("commit_one", draft.spent)
             else -> text("commit_count", draft.spent)
         }
-        reset?.active = draft.spent > 0
+        reset?.active = edit.resettable
+    }
+
+    private fun updateAuthority(): Boolean {
+        val definitionsChanged = edit.definitions != ClientCache.defs
+        val prior = edit.draft
+        edit.observe(ClientCache.stats, ClientCache.defs)
+        if (definitionsChanged) rebuildWidgets() else if (prior !== edit.draft) refreshButtons()
+        return definitionsChanged || prior !== edit.draft
     }
 
     override fun tick() {
         super.tick()
+        updateAuthority()
+        when (edit.accept(ClientCache.manualReceipt)) {
+            true -> { onClose(); return }
+            false -> refreshButtons()
+            null -> if (edit.waiting && ++waitTicks >= 100) { edit.timeout(); refreshButtons() }
+        }
         pulses.replaceAll { _, ticks -> ticks - 1 }
         pulses.entries.removeIf { it.value <= 0 }
     }
@@ -170,7 +193,9 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
         graphics.pose().scale(1.5f, 1.5f, 1f)
         graphics.drawString(font, text("learning_title"), 0, 0, INK, true)
         graphics.pose().popPose()
-        graphics.drawString(font, text("learning_hint"), 16, 53, MUTED, true)
+        val notice = edit.notice
+        if (notice == null) graphics.drawString(font, text("learning_hint"), 16, 53, MUTED, true)
+        else drawFitted(graphics, text("manual_${notice.name.lowercase(java.util.Locale.ROOT)}"), 16, 53, layout.width - 32, GOLD)
         val available = text("budget", draft.unspent, draft.spent).string
         graphics.drawString(font, available, layout.width - 16 - font.width(available), 20, GAIN, true)
         val peak = text("life_peak", snapshot.lifePeak).string
@@ -329,9 +354,11 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
             val raw = StatsEffectPresentation.read(effect, points)
             add(text("range_progress", StatsEffectPresentation.format(raw.bonus, false),
                 StatsEffectPresentation.format(raw.next, false)))
+            val cap = def.maxPoints.takeIf { it >= 0 }
             val threshold = StatsEffectPresentation.nextSpellRangePoint(effect, points, committed,
-                liveAttribute(effect.attributeId) ?: 0.0, if (def.maxPoints >= 0) def.maxPoints else 20)
-            add(threshold?.let { text("range_threshold", it) } ?: text("range_no_threshold"))
+                liveAttribute(effect.attributeId) ?: 0.0, cap)
+            add(threshold?.let { text("range_threshold", it) } ?: if (cap != null) text("range_no_threshold")
+                else text("range_no_threshold_window", StatsEffectPresentation.UNCAPPED_RANGE_LOOKAHEAD))
         } else if (row.equipped) {
             val equipped = StatsEffectPresentation.formatEquipped(liveAttribute(effect.attributeId))
             add(if (equipped == null) text("equipped_unknown") else text("equipped_total", equipped))
@@ -433,7 +460,7 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
     }
 
     private fun text(key: String, vararg args: Any) = Component.translatable("screen.per_life_rpg_stats.$key", *args)
-    override fun onClose() { minecraft?.setScreen(returnTo) }
+    override fun onClose() { if (!edit.waiting) minecraft?.setScreen(returnTo) }
     override fun isPauseScreen() = false
 
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int) =

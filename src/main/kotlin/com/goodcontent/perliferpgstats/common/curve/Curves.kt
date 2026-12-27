@@ -17,7 +17,7 @@ object Curves {
                 def.cap * (1.0 - exp(-p / k))
             }
             "linear" -> def.perPoint * p
-            else -> 0.0
+            else -> error("Stat curve was not validated: ${def.type}")
         }
         return raw.coerceIn(def.min, def.max)
     }

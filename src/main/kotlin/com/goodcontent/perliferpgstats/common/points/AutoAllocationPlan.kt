@@ -6,13 +6,19 @@ import com.goodcontent.perliferpgstats.common.data.PlayerStats
 object AutoAllocationPlan {
     const val MAX_ENTRIES = 256
 
-    fun replace(stats: PlayerStats, enabled: Boolean, requested: List<String>, admitted: Map<String, Int>): Boolean {
-        if (requested.size > MAX_ENTRIES) return false
-        if (requested.any { it.isNotEmpty() && it !in admitted }) return false
+    fun replace(stats: PlayerStats, enabled: Boolean, requested: List<String>, admitted: Map<String, Int>,
+                expectedRevision: Long = stats.autoAllocationRevision): Boolean {
+        if (expectedRevision != stats.autoAllocationRevision || expectedRevision < 0) return false
+        if (requested.size > MAX_ENTRIES || requested.any { it.isNotEmpty() && it !in admitted }) return false
+        val nextEnabled = enabled && requested.any(String::isNotEmpty)
+        if (stats.autoAllocationPlan == requested && stats.autoAllocationEnabled == nextEnabled) return true
+        if (expectedRevision == Long.MAX_VALUE) return false
+        val owned = requested.toList()
         stats.autoAllocationPlan.clear()
-        stats.autoAllocationPlan += requested
-        stats.autoAllocationEnabled = enabled && requested.any(String::isNotEmpty)
+        stats.autoAllocationPlan += owned
+        stats.autoAllocationEnabled = nextEnabled
         stats.autoAllocationCursor = 0
+        stats.autoAllocationRevision = expectedRevision + 1
         return true
     }
 

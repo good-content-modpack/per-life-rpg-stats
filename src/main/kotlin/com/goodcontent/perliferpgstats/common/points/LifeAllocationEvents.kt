@@ -9,6 +9,10 @@ internal object LifeAllocationEvents {
     fun newEpisode(player: ServerPlayer): String = "${player.uuid}:life:${player.server.tickCount}"
 
     fun beginEpisode(stats: PlayerStats, episodeId: String): String? {
+        if (stats.unspentPoints <= 0) {
+            stats.lifeAllocationEpisode = null
+            return null
+        }
         if (stats.lifeAllocationEpisode != null) return null
         stats.lifeAllocationEpisode = episodeId
         return episodeId

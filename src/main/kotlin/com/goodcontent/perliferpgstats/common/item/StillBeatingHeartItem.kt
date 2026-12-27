@@ -13,11 +13,13 @@ import java.util.UUID
 class StillBeatingHeartItem(properties: Properties) : Item(properties) {
     override fun use(level: Level, player: net.minecraft.world.entity.player.Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
         val stack = player.getItemInHand(hand)
-        // Only old level-tagged hearts can be redeemed for loose fragments.
-        if (StillBeatingHeartData.fragments(stack) > 0) return InteractionResultHolder.pass(stack)
+        // Only a consumed, personalized legacy heart can become a pending reward.
+        val heldLevel = StillBeatingHeartData.getLevel(stack)
+        if (player.abilities.instabuild || player.isSpectator || heldLevel <= 0 || StillBeatingHeartData.fragments(stack) > 0)
+            return InteractionResultHolder.pass(stack)
         if (level.isClientSide) return InteractionResultHolder.success(stack)
         val serverPlayer = player as? ServerPlayer ?: return InteractionResultHolder.pass(stack)
-        val fragments = runCatching { HeartFragmentData.legacyRedemption(StillBeatingHeartData.getLevel(stack)) }.getOrNull()
+        val fragments = runCatching { HeartFragmentData.legacyRedemption(heldLevel) }.getOrNull()
             ?: return InteractionResultHolder.fail(stack)
         if (fragments <= java.math.BigInteger.ZERO) return InteractionResultHolder.pass(stack)
 
@@ -25,7 +27,7 @@ class StillBeatingHeartItem(properties: Properties) : Item(properties) {
         // conversion waits safely for ordinary fragment delivery rather than dropping an entity.
         val entitlement = HeartFragmentEntitlements.Entitlement(UUID.randomUUID(), fragments)
         if (!HeartFragmentEntitlements.enqueue(serverPlayer.persistentData, entitlement)) return InteractionResultHolder.fail(stack)
-        if (!serverPlayer.abilities.instabuild) stack.shrink(1)
+        stack.shrink(1)
         return InteractionResultHolder.consume(stack)
     }
 

@@ -17,8 +17,11 @@ object PointAwarder {
     fun tick(player: ServerPlayer) {
         val stats = StatsCap.get(player) ?: return
         val cur = player.experienceLevel
+        stats.rebaselineInvalidPeak(cur)
         if (cur > stats.lifePeakLevel) {
             val previousPeak = stats.lifePeakLevel
+            // A previous full auto-spend or old saved phantom token does not own the next opportunity.
+            if (stats.unspentPoints <= 0) stats.lifeAllocationEpisode = null
             val diff = cur - previousPeak
             stats.lifePeakLevel = cur
             stats.unspentPoints += diff

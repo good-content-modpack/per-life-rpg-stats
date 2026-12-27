@@ -20,6 +20,22 @@ class AutoAllocationPlanTest {
         assertEquals(mapOf("per_life_rpg_stats:motion" to 2, "per_life_rpg_stats:power" to 1), stats.allocations)
     }
 
+    @Test fun `authoritative revision travels through save and clone and rejects delayed prior edits`() {
+        val first = listOf("per_life_rpg_stats:motion")
+        val second = listOf("", "per_life_rpg_stats:power")
+        val original = PlayerStats()
+        assertTrue(AutoAllocationPlan.replace(original, true, first, admitted, 0))
+        val restored = PlayerStats().apply { deserializeNBT(original.serializeNBT()) }
+        val clone = PlayerStats().apply { copyForRespawnFrom(restored, wasDeath = true, currentLevel = 0) }
+        assertEquals(1L, clone.autoAllocationRevision)
+        assertTrue(AutoAllocationPlan.replace(clone, true, second, admitted, 1))
+        val current = clone.serializeNBT()
+        assertFalse(AutoAllocationPlan.replace(clone, true, first, admitted, 1))
+        assertTrue(AutoAllocationPlan.replace(clone, true, second, admitted, 2))
+        assertEquals(current, clone.serializeNBT())
+        assertEquals(second, clone.autoAllocationPlan)
+    }
+
     @Test
     fun `invalid replacement cannot alter an existing plan`() {
         val stats = PlayerStats().apply { autoAllocationPlan += "per_life_rpg_stats:power"; autoAllocationEnabled = true }

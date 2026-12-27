@@ -12,6 +12,7 @@ internal data class StatsEffectReading(val bonus: Double, val next: Double, val 
 
 /** Show outcomes (less spread, shorter harmful effects), not a positive internal reduction stat. */
 internal object StatsEffectPresentation {
+    const val UNCAPPED_RANGE_LOOKAHEAD = 256
     private val reductions = setOf(
         "per_life_rpg_stats:harmful_effect_duration_reduction",
         "per_life_rpg_stats:arrow_spread_reduction",
@@ -20,8 +21,9 @@ internal object StatsEffectPresentation {
     )
 
     fun read(effect: ClientEffectDef, points: Int, movementBase: Double = 0.1): StatsEffectReading {
-        val current = Curves.eval(points, effect.curve.common())
-        val next = Curves.eval(points + 1, effect.curve.common()) - current
+        val curve = effect.curve.common()
+        val current = Curves.eval(points, curve)
+        val next = if (points == Int.MAX_VALUE) 0.0 else Curves.eval(points + 1, curve) - current
         val movement = effect.attributeId == "minecraft:generic.movement_speed" &&
             effect.operation == 0 && movementBase > 0.0
         val factor = when {
@@ -45,13 +47,28 @@ internal object StatsEffectPresentation {
         return StatsEffectReading(currentRange - baseRange, nextRange - currentRange, false)
     }
 
-    /** The first future point at which Goety's integer range actually changes. */
+    /** Search to the actual cap, or a bounded future window when the stat is uncapped. */
     fun nextSpellRangePoint(effect: ClientEffectDef, points: Int, committed: Int,
-                            liveAttribute: Double, cap: Int = 20): Int? {
-        val current = effectiveSpellRange(effect, points, committed, liveAttribute).bonus
-        return ((points + 1)..cap).firstOrNull {
-            effectiveSpellRange(effect, it, committed, liveAttribute).bonus > current
+                            liveAttribute: Double, cap: Int? = null): Int? {
+        if (points < 0 || !liveAttribute.isFinite()) return null
+        val end = cap ?: minOf(Int.MAX_VALUE.toLong(), points.toLong() + UNCAPPED_RANGE_LOOKAHEAD).toInt()
+        if (end <= points) return null
+        // CurveDef validates each supported type. Linear, hyperbola and exponential
+        // with fixed coefficients are monotone (possibly decreasing); clamping and
+        // integer conversion preserve monotonicity. Do not search unchecked types.
+        val curve = runCatching { effect.curve.common() }.getOrNull() ?: return null
+        val baseline = liveAttribute - Curves.eval(committed, curve)
+        if (!baseline.isFinite()) return null
+        fun rangeAt(point: Int) = floor(baseline + Curves.eval(point, curve) + 1e-9)
+        val current = rangeAt(points)
+        if (!current.isFinite() || rangeAt(end) == current) return null
+        var lo = points + 1
+        var hi = end
+        while (lo < hi) {
+            val mid = lo + (hi - lo) / 2
+            if (rangeAt(mid) == current) lo = mid + 1 else hi = mid
         }
+        return lo
     }
 
     /** Show actual equipment-adjusted attribute values without suggesting they include draft points. */

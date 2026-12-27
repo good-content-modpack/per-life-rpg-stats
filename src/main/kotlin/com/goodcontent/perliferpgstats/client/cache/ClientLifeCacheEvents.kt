@@ -13,5 +13,7 @@ object ClientLifeCacheEvents {
     fun onLogout(event: ClientPlayerNetworkEvent.LoggingOut) {
         ClientCache.defs = emptyList()
         ClientCache.stats = ClientStatsSnapshot()
+        ClientCache.planReceipt = null
+        ClientCache.manualReceipt = null
     }
 }

@@ -6,12 +6,15 @@ import net.minecraft.nbt.Tag
 
 class PlayerStats {
     var lifePeakLevel: Int = 0
+    private var needsPeakBaseline = false
     var unspentPoints: Int = 0
     var lifeAllocationEpisode: String? = null
     val allocations: MutableMap<String, Int> = mutableMapOf()
+    internal val manualAllocationBasis = ManualAllocationBasis()
     /** A durable, ordered spending preference. It belongs to the character, not a Life. */
     var autoAllocationEnabled: Boolean = false
     var autoAllocationCursor: Int = 0
+    var autoAllocationRevision: Long = 0L
     val autoAllocationPlan: MutableList<String> = mutableListOf()
 
     fun totalAllocated(): Int = allocations.values.sum()
@@ -22,6 +25,7 @@ class PlayerStats {
     fun copyForRespawnFrom(original: PlayerStats, wasDeath: Boolean, currentLevel: Int) {
         autoAllocationEnabled = original.autoAllocationEnabled
         autoAllocationCursor = original.autoAllocationCursor
+        autoAllocationRevision = original.autoAllocationRevision
         autoAllocationPlan.clear()
         autoAllocationPlan.addAll(original.autoAllocationPlan)
         if (wasDeath) {
@@ -29,6 +33,7 @@ class PlayerStats {
             resetForDeath(currentLevel)
         } else {
             lifePeakLevel = original.lifePeakLevel
+            needsPeakBaseline = original.needsPeakBaseline
             unspentPoints = original.unspentPoints
             lifeAllocationEpisode = original.lifeAllocationEpisode
             allocations.clear()
@@ -37,15 +42,25 @@ class PlayerStats {
     }
 
     fun resetForDeath(currentLevel: Int) {
+        manualAllocationBasis.invalidate()
         lifePeakLevel = currentLevel.coerceAtLeast(0)
+        needsPeakBaseline = false
         unspentPoints = 0
         lifeAllocationEpisode = null
         allocations.clear()
     }
 
+    /** A malformed stored peak does not prove that any XP was newly earned. */
+    fun rebaselineInvalidPeak(currentLevel: Int) {
+        if (!needsPeakBaseline) return
+        lifePeakLevel = currentLevel.coerceAtLeast(0)
+        needsPeakBaseline = false
+    }
+
     fun serializeNBT(): CompoundTag {
         val tag = CompoundTag()
-        tag.putInt("lifePeakLevel", lifePeakLevel)
+        // Retain the need to rebaseline if saved again before the player tick/login.
+        tag.putInt("lifePeakLevel", if (needsPeakBaseline) -1 else lifePeakLevel)
         tag.putInt("unspentPoints", unspentPoints)
         lifeAllocationEpisode?.takeIf { it.isNotBlank() && it.length <= 128 }?.let { tag.putString("lifeAllocationEpisode", it) }
 
@@ -59,6 +74,7 @@ class PlayerStats {
         tag.put("allocations", list)
         tag.putBoolean("autoAllocationEnabled", autoAllocationEnabled)
         tag.putInt("autoAllocationCursor", autoAllocationCursor.coerceAtLeast(0))
+        tag.putLong("autoAllocationRevision", autoAllocationRevision)
         val plan = ListTag()
         autoAllocationPlan.take(256).forEach { id ->
             plan.add(net.minecraft.nbt.StringTag.valueOf(id.take(128)))
@@ -68,8 +84,11 @@ class PlayerStats {
     }
 
     fun deserializeNBT(tag: CompoundTag) {
-        lifePeakLevel = tag.getInt("lifePeakLevel")
-        unspentPoints = tag.getInt("unspentPoints")
+        manualAllocationBasis.invalidate()
+        val rawPeak = tag.getInt("lifePeakLevel")
+        needsPeakBaseline = rawPeak < 0 || tag.contains("lifePeakLevel") && !tag.contains("lifePeakLevel", Tag.TAG_INT.toInt())
+        lifePeakLevel = if (needsPeakBaseline) 0 else rawPeak
+        unspentPoints = if (tag.contains("unspentPoints", Tag.TAG_INT.toInt())) tag.getInt("unspentPoints").coerceAtLeast(0) else 0
         lifeAllocationEpisode = tag.getString("lifeAllocationEpisode").takeIf { it.isNotBlank() && it.length <= 128 }
         allocations.clear()
 
@@ -82,6 +101,7 @@ class PlayerStats {
         }
         autoAllocationEnabled = tag.getBoolean("autoAllocationEnabled")
         autoAllocationCursor = tag.getInt("autoAllocationCursor").coerceAtLeast(0)
+        autoAllocationRevision = tag.getLong("autoAllocationRevision").coerceAtLeast(0L)
         autoAllocationPlan.clear()
         val plan = tag.getList("autoAllocationPlan", Tag.TAG_STRING.toInt())
         for (i in 0 until minOf(plan.size, 256)) {

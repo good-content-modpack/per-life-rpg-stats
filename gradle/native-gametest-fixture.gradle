@@ -3,6 +3,9 @@ def nativeToken = UUID.randomUUID().toString()
 def nativeDirectory = layout.buildDirectory.dir('gametest/' + nativeToken).get().asFile
 ext.bcNativeGameTestDirectory = nativeDirectory
 minecraft.runs.gameTestServer.workingDirectory(nativeDirectory)
+def nativeWorld = 'per-life-rpg-stats-test-world'
+minecraft.runs.gameTestServer.args('--world', nativeWorld)
+minecraft.runs.gameTestServer.property('per_life_rpg_stats.nativeFixtureToken', nativeToken)
 def expected = project.name == 'rotavision-realistic-block-physics-and-realistic-physics-block-support-preview' ? 6 :
         project.name == 'rehooked-starter-hooks-and-mob-grappling' ? 4 :
         project.name == 'per-life-rpg-stats' ? 8 :
@@ -36,6 +39,17 @@ tasks.matching { it.name == 'runGameTestServer' }.configureEach {
         if (file(minecraft.runs.gameTestServer.workingDirectory).canonicalFile != nativeDirectory.canonicalFile)
             throw new GradleException('Configured native RunConfig/setup directory mismatch')
         ensureNativeProperties(nativeDirectory)
+        def base = nativeDirectory.toPath().toAbsolutePath().normalize()
+        if (base.toRealPath() != base) throw new GradleException('Native fixture directory must not use aliases')
+        try {
+            java.nio.file.Files.readAttributes(base.resolve(nativeWorld), java.nio.file.attribute.BasicFileAttributes,
+                    java.nio.file.LinkOption.NOFOLLOW_LINKS)
+            throw new GradleException('Refusing an existing GameTest world')
+        } catch (java.nio.file.NoSuchFileException missing) {
+            // Only verified absence allows the launch receipt to be written.
+        }
+        java.nio.file.Files.writeString(base.resolve('.per-life-rpg-stats-fixture'), nativeToken,
+                java.nio.file.StandardOpenOption.CREATE_NEW)
     }
     doLast {
         validateNativeLog(new File(nativeDirectory, 'logs/latest.log'), expected)

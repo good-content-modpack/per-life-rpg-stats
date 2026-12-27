@@ -9,13 +9,18 @@ import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import java.util.UUID
 import kotlin.math.roundToInt
 
 /** One planned attribute for each earned Minecraft experience level. */
 class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.translatable("screen.per_life_rpg_stats.auto_plan")) {
-    private val plan = ClientCache.stats.autoAllocationPlan.toMutableList()
-    private var enabled = ClientCache.stats.autoAllocationEnabled
-    private var centeredLevel = (ClientCache.stats.lifePeak + 1).coerceIn(1, AutoAllocationPlan.MAX_ENTRIES)
+    private val initial = ClientCache.stats
+    private val plan = initial.autoAllocationPlan.toMutableList()
+    private var enabled = initial.autoAllocationEnabled
+    private val edit = AutoPlanEditSession(initial.autoAllocationRevision)
+    private var pendingTicks = 0
+    private var submitButton: Button? = null
+    private var centeredLevel = (initial.lifePeak.toLong() + 1).coerceIn(1L, AutoAllocationPlan.MAX_ENTRIES.toLong()).toInt()
     private var dragX: Double? = null
     private var dragRemainder = 0.0
     private val pageWidth get() = minOf(600, width - 16)
@@ -29,21 +34,34 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
         val x = left + 12
         val y = top + 27
         addRenderableWidget(planButton(x, y, 95, 19, enabledLabel()) { button ->
+            if (edit.waiting) return@planButton
             enabled = !enabled
             button.message = enabledLabel()
         })
         addRenderableWidget(planButton(x + 101, y, 80, 19, Component.translatable("screen.per_life_rpg_stats.clear_plan")) {
-            plan.clear()
+            if (!edit.waiting) plan.clear()
         })
-        addRenderableWidget(planButton(left + pageWidth - 92, y, 80, 19, Component.translatable("screen.per_life_rpg_stats.done")) {
+        submitButton = addRenderableWidget(planButton(left + pageWidth - 92, y, 80, 19, Component.translatable("screen.per_life_rpg_stats.done")) {
+            if (edit.waiting) return@planButton
+            val observed = ClientCache.stats.autoAllocationRevision
+            if (edit.needsReview) {
+                // This explicit action adopts the current server version without replacing the user's draft.
+                edit.useLatestBasis(observed)
+                updateSubmitButton()
+                return@planButton
+            }
             trimTail()
             val availableIds = ClientCache.defs.mapTo(mutableSetOf()) { it.id }
-            if (plan.all { it.isEmpty() || it in availableIds }) {
-                Network.sendToServer(C2SAutoAllocationPlan(enabled, plan.toList()))
-                minecraft?.setScreen(returnTo)
+            if (plan.any { it.isNotEmpty() && it !in availableIds }) return@planButton
+            val request = UUID.randomUUID()
+            val revision = edit.begin(request, observed)
+            updateSubmitButton()
+            if (revision != null) {
+                pendingTicks = 0
+                Network.sendToServer(C2SAutoAllocationPlan(enabled, plan.toList(), revision, request))
             }
-            // Keep the editor open for an obsolete slot; never submit a partial plan.
         })
+        updateSubmitButton()
         val definitions = ClientCache.defs
         val buttonWidth = minOf(450, pageWidth - 24)
         val stride = minOf(28, (timelineY - (top + 65)) / definitions.size.coerceAtLeast(1)).coerceAtLeast(1)
@@ -58,6 +76,7 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
                 it[0], it[1], it[2]) } ?: name
             addRenderableWidget(planButton(xButton, top + 60 + index * stride, buttonWidth, minOf(stride, 24),
                 label, properties?.let { listOf(name) + it }, def.id) {
+                if (edit.waiting) return@planButton
                 val slot = centeredLevel - 1
                 while (plan.size <= slot) plan.add("")
                 plan[slot] = def.id
@@ -108,9 +127,13 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
             val entryColor = definition?.let { it.color or 0xFF000000.toInt() } ?: ink
             centered(graphics, font.plainSubstrByWidth(name ?: "—", 41), cardX + 22, timelineY + 22, entryColor)
         }
-        centered(graphics, if (plan.any { it.isNotEmpty() && ClientCache.defs.none { def -> def.id == it } })
-            Component.translatable("screen.per_life_rpg_stats.obsolete_plan_hint_short").string
-            else "DRAG OR SCROLL LEVELS", width / 2, y + pageHeight - 14, muted)
+        centered(graphics, when {
+            edit.needsReview -> Component.translatable("screen.per_life_rpg_stats.auto_plan_conflict").string
+            edit.waiting -> Component.translatable("screen.per_life_rpg_stats.auto_plan_pending").string
+            plan.any { it.isNotEmpty() && ClientCache.defs.none { def -> def.id == it } } ->
+                Component.translatable("screen.per_life_rpg_stats.obsolete_plan_hint_short").string
+            else -> "DRAG OR SCROLL LEVELS"
+        }, width / 2, y + pageHeight - 14, muted)
         super.render(graphics, mouseX, mouseY, partialTick)
         hoveredEntry?.let { graphics.renderTooltip(font, it, mouseX, mouseY) }
     }
@@ -186,5 +209,22 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
         return true
     }
 
-    override fun onClose() { minecraft?.setScreen(returnTo) }
+    override fun tick() {
+        super.tick()
+        if (edit.accept(ClientCache.planReceipt) == true) {
+            minecraft?.setScreen(returnTo)
+            return
+        }
+        if (edit.waiting && ++pendingTicks >= 100) edit.timeout()
+        updateSubmitButton()
+    }
+
+    private fun updateSubmitButton() {
+        submitButton?.apply {
+            active = !edit.waiting
+            message = Component.translatable(if (edit.needsReview) "screen.per_life_rpg_stats.auto_plan_keep" else "screen.per_life_rpg_stats.done")
+        }
+    }
+
+    override fun onClose() { if (!edit.waiting) minecraft?.setScreen(returnTo) }
 }

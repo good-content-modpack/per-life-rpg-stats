@@ -76,6 +76,23 @@ class StatsEffectPresentationTest {
     }
 
     @Test
+    fun `range threshold finds point 25 without inventing a cap and skips huge plateaus`() {
+        val range = ClientEffectDef("goety:spell_range", 0,
+            ClientCurveDef("linear", 0.0, 1.0, .04, 0.0, 1.0), displayAsPercent = false)
+        assertEquals(25, StatsEffectPresentation.nextSpellRangePoint(range, 0, 0, 0.0))
+        assertNull(StatsEffectPresentation.nextSpellRangePoint(range, 0, 0, 0.0, 24))
+        assertEquals(25, StatsEffectPresentation.nextSpellRangePoint(range, 0, 0, 0.0, Int.MAX_VALUE))
+        assertNull(StatsEffectPresentation.nextSpellRangePoint(range, 25, 0, 0.0, Int.MAX_VALUE))
+        assertNull(StatsEffectPresentation.nextSpellRangePoint(range, Int.MAX_VALUE, 0, 0.0))
+        assertEquals(0.0, StatsEffectPresentation.read(range, Int.MAX_VALUE).next)
+        val distant = range.copy(curve = range.curve.copy(perPoint = .0001))
+        assertNull(StatsEffectPresentation.nextSpellRangePoint(distant, 0, 0, 0.0))
+        assertEquals(10_000, StatsEffectPresentation.nextSpellRangePoint(distant, 0, 0, 0.0, Int.MAX_VALUE))
+        val negative = range.copy(curve = range.curve.copy(perPoint = -.04, min = -1.0))
+        assertEquals(13, StatsEffectPresentation.nextSpellRangePoint(negative, 0, 0, .5, Int.MAX_VALUE))
+    }
+
+    @Test
     fun `equipped totals never imply a draft projection or invent an absent attribute`() {
         assertEquals("17.375", StatsEffectPresentation.formatEquipped(17.375))
         assertEquals("0", StatsEffectPresentation.formatEquipped(-0.0))

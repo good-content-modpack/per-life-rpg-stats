@@ -10,6 +10,19 @@ import kotlin.test.assertTrue
 
 class HeartFragmentEntitlementsTest {
     @Test
+    fun `configured scale determines payout and a failed read produces no replacement reward`() {
+        val available = CompoundTag()
+        HeartFragmentEntitlements.captureFinalDeath(available, 10)
+        assertEquals(BigInteger.valueOf(37), HeartFragmentEntitlements.finalizeCapturedDeath(available) { 37 }!!.fragments)
+        val unavailable = CompoundTag()
+        HeartFragmentEntitlements.captureFinalDeath(unavailable, 10)
+        assertEquals(null, HeartFragmentEntitlements.finalizeCapturedDeath(unavailable) { error("config unavailable") })
+        val reopened = unavailable.copy()
+        assertEquals(listOf(10), HeartFragmentEntitlements.unresolvedLevels(reopened))
+        assertEquals(emptyList(), HeartFragmentEntitlements.pending(reopened))
+    }
+
+    @Test
     fun `final death capture has one UUID entitlement across retry and reload`() {
         val playerData = CompoundTag()
         val id = UUID.randomUUID()
@@ -51,13 +64,101 @@ class HeartFragmentEntitlementsTest {
     }
 
     @Test
-    fun `legacy personalized heart migration derives an idempotent UUID`() {
+    fun `malformed ordered head is preserved and cannot freeze following legitimate rewards`() {
         val data = CompoundTag()
-        val legacy = listOf(HeartFragmentEntitlements.LegacyHeart(level = 20, fingerprint = "old-heart-nbt"))
+        val first = HeartFragmentEntitlements.Entitlement(UUID.randomUUID(), BigInteger.valueOf(4))
+        val second = HeartFragmentEntitlements.Entitlement(UUID.randomUUID(), BigInteger.valueOf(17))
+        assertTrue(HeartFragmentEntitlements.enqueue(data, first))
+        assertTrue(HeartFragmentEntitlements.enqueue(data, second))
+        val malformed = data.getList("per_life_rpg_stats_pending_heart_fragment_entitlements", 10).getCompound(0)
+        malformed.putString("count", "unreadable")
+        val originalRow = malformed.copy()
 
-        assertEquals(1, HeartFragmentEntitlements.migrateLegacyPending(data, legacy))
-        assertEquals(0, HeartFragmentEntitlements.migrateLegacyPending(data, legacy))
-        assertEquals(BigInteger.valueOf(124), HeartFragmentEntitlements.pending(data).single().fragments)
+        assertEquals(null, HeartFragmentEntitlements.nextPending(data))
+        val reopened = data.copy()
+        assertEquals(originalRow, reopened.getList(HeartFragmentEntitlements.QUARANTINED_PENDING_TAG, 10).getCompound(0))
+        val offered = HeartFragmentEntitlements.nextPending(reopened)!!
+        assertEquals(second.copy(sequence = 2), offered)
+        assertTrue(HeartFragmentEntitlements.recordDelivery(reopened, offered.id, offered.fragments))
+        assertEquals(null, HeartFragmentEntitlements.nextPending(reopened))
+        assertEquals(originalRow, reopened.getList(HeartFragmentEntitlements.QUARANTINED_PENDING_TAG, 10).getCompound(0))
+    }
+
+    @Test
+    fun `unknown queue type or sequence gap cannot cause payout or replace saved bytes`() {
+        val data = CompoundTag()
+        val key = "per_life_rpg_stats_pending_heart_fragment_entitlements"
+        val item = HeartFragmentEntitlements.Entitlement(UUID.randomUUID(), BigInteger.ONE)
+        data.putString(key, "future queue format")
+        assertEquals(null, HeartFragmentEntitlements.nextPending(data))
+        assertFalse(HeartFragmentEntitlements.enqueue(data, item))
+        assertEquals("future queue format", data.getString(key))
+        data.remove(key)
+        assertTrue(HeartFragmentEntitlements.enqueue(data, item))
+        data.getList(key, 10).getCompound(0).putLong("sequence", 7L)
+        val before = data.copy()
+        assertEquals(null, HeartFragmentEntitlements.nextPending(data))
+        assertEquals(before, data)
+    }
+
+    @Test
+    fun `mixed legacy migration is idempotent and preserves original failed row identity`() {
+        val data = CompoundTag()
+        val bad = CompoundTag().apply { putString("opaque", "unreadable but valuable") }
+        val oversized = CompoundTag().apply { putInt("level", Int.MAX_VALUE) }
+        val good = CompoundTag().apply { putInt("level", 20) }
+        val legacy = net.minecraft.nbt.ListTag().apply { add(bad); add(good); add(oversized) }
+        val key = HeartFragmentEntitlements.LEGACY_PENDING_HEARTS_TAG
+        data.put(key, legacy.copy())
+        val decode: (CompoundTag) -> Int? = { if (it.contains("level")) it.getInt("level") else null }
+
+        assertEquals(1, HeartFragmentEntitlements.migrateLegacyPending(data, 4, decode))
+        assertFalse(data.contains(key))
+        val reopened = data.copy()
+        assertEquals(0, HeartFragmentEntitlements.migrateLegacyPending(reopened, 4, decode))
+        assertEquals(BigInteger.valueOf(124), HeartFragmentEntitlements.pending(reopened).single().fragments)
+        val recovery = reopened.getList(HeartFragmentEntitlements.LEGACY_RECOVERY_TAG, 10)
+        assertEquals(listOf(0, 2), recovery.map { (it as CompoundTag).getInt("source_index") })
+        assertEquals(listOf(bad, oversized), recovery.map { (it as CompoundTag).getCompound("source") })
+        assertEquals(data, reopened)
+    }
+
+    @Test
+    fun `clone retains partial balance and completed watermark without sharing lists`() {
+        val original = CompoundTag().apply { putString("foreign", "original") }
+        val first = HeartFragmentEntitlements.Entitlement(UUID.randomUUID(), BigInteger.ONE)
+        val second = HeartFragmentEntitlements.Entitlement(UUID.randomUUID(), BigInteger.valueOf(20))
+        assertTrue(HeartFragmentEntitlements.enqueue(original, first))
+        assertTrue(HeartFragmentEntitlements.enqueue(original, second))
+        assertEquals(1, HeartFragmentEntitlements.deliverPending(original, 64) { it })
+        assertEquals(3, HeartFragmentEntitlements.deliverPending(original, 64) { minOf(it, 3) })
+        val replacement = CompoundTag().apply { putString("foreign", "replacement") }
+        HeartFragmentEntitlements.copyPlayerData(original, replacement)
+        assertEquals(second.copy(fragments = BigInteger.valueOf(17), sequence = 2), HeartFragmentEntitlements.nextPending(replacement))
+        assertEquals(1L, replacement.getLong("per_life_rpg_stats_completed_heart_entitlement_through"))
+        assertEquals(17, HeartFragmentEntitlements.deliverPending(replacement, 64) { it })
+        assertEquals(BigInteger.valueOf(17), HeartFragmentEntitlements.nextPending(original)?.fragments)
+        assertEquals("replacement", replacement.getString("foreign"))
+    }
+
+    @Test
+    fun `delivery does not call inventory on missing or invalid sequence authority`() {
+        val data = CompoundTag()
+        val first = HeartFragmentEntitlements.Entitlement(UUID.randomUUID(), BigInteger.ONE)
+        val second = HeartFragmentEntitlements.Entitlement(UUID.randomUUID(), BigInteger.valueOf(5))
+        assertTrue(HeartFragmentEntitlements.enqueue(data, first))
+        assertTrue(HeartFragmentEntitlements.enqueue(data, second))
+        assertEquals(1, HeartFragmentEntitlements.deliverPending(data, 64) { it })
+        val watermark = "per_life_rpg_stats_completed_heart_entitlement_through"
+        data.remove(watermark)
+        val missing = data.copy()
+        assertEquals(0, HeartFragmentEntitlements.deliverPending(data, 64) { error("inventory not authorized") })
+        assertEquals(missing, data)
+        data.putString(watermark, "invalid")
+        val corrupt = data.copy()
+        assertEquals(0, HeartFragmentEntitlements.deliverPending(data, 64) { error("inventory not authorized") })
+        assertFalse(HeartFragmentEntitlements.recordDelivery(data, second.id, BigInteger.ONE))
+        assertEquals(corrupt, data)
     }
 
 

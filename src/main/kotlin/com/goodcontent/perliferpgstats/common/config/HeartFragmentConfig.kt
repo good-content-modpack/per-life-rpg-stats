@@ -1,6 +1,7 @@
 package com.goodcontent.perliferpgstats.common.config
 
 import net.minecraftforge.common.ForgeConfigSpec
+import net.minecraftforge.fml.ModList
 
 /** Single server authority for final-death heart-fragment curve tuning. */
 object HeartFragmentConfig {
@@ -11,7 +12,11 @@ object HeartFragmentConfig {
         .defineInRange("heart_fragments.entitlement_scale", DEFAULT_ENTITLEMENT_SCALE, 1, 1_000_000)
     val SPEC: ForgeConfigSpec = builder.build()
 
-    // Unit tests construct curve owners before Forge loads server config; runtime receives the
-    // registered server value as soon as the config lifecycle is active.
-    fun entitlementScale(): Int = runCatching { entitlementScaleValue.get() }.getOrDefault(DEFAULT_ENTITLEMENT_SCALE)
+    fun entitlementScale(): Int {
+        if (!SPEC.isLoaded) {
+            if (ModList.get() == null) return DEFAULT_ENTITLEMENT_SCALE // Plain JVM, no Forge environment.
+            error("Heart fragment server config is not loaded")
+        }
+        return entitlementScaleValue.get().also { check(it in 1..1_000_000) { "Invalid heart fragment entitlement scale" } }
+    }
 }

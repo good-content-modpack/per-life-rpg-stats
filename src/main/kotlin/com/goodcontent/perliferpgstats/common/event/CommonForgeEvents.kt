@@ -8,6 +8,7 @@ import com.goodcontent.perliferpgstats.common.attribute.ModAttributes
 import com.goodcontent.perliferpgstats.common.attribute.StatAttributeProjector
 import com.goodcontent.perliferpgstats.common.data.PlayerStatsProvider
 import com.goodcontent.perliferpgstats.common.data.StatsCap
+import com.goodcontent.perliferpgstats.common.item.FragmentDeliveryRetry
 import com.goodcontent.perliferpgstats.common.item.ModItems
 import com.goodcontent.perliferpgstats.common.item.StillBeatingHeartData
 import com.goodcontent.perliferpgstats.common.item.HeartFragmentEntitlements
@@ -16,7 +17,6 @@ import com.goodcontent.perliferpgstats.common.points.PointAwarder
 import com.goodcontent.perliferpgstats.common.reload.RegistryState
 import com.goodcontent.perliferpgstats.common.reload.StatReloadListener
 import com.goodcontent.perliferpgstats.common.network.packets.S2CStatDefsSync
-import net.minecraft.nbt.Tag
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
@@ -25,6 +25,7 @@ import net.minecraftforge.event.AddReloadListenerEvent
 import net.minecraftforge.event.AttachCapabilitiesEvent
 import net.minecraftforge.event.TickEvent
 import net.minecraftforge.event.entity.living.LivingDeathEvent
+import net.minecraftforge.event.entity.living.LivingDropsEvent
 import net.minecraftforge.event.entity.player.PlayerEvent
 import net.minecraftforge.eventbus.api.EventPriority
 import net.minecraftforge.eventbus.api.SubscribeEvent
@@ -33,13 +34,15 @@ import net.minecraftforge.fml.common.Mod
 @Mod.EventBusSubscriber(modid = RpgStatsMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 object CommonForgeEvents {
     private const val LOST_ALLOCATION_TAG = "per_life_rpg_stats_pending_allocation_loss"
-    private const val LEGACY_PENDING_HEARTS_TAG: String = "per_life_rpg_stats_pending_hearts"
+    private val fragmentRetry = FragmentDeliveryRetry<ServerPlayer>()
 
     @SubscribeEvent
     fun onAttachCaps(event: AttachCapabilitiesEvent<Entity>) {
         val e = event.`object`
         if (e is Player) {
-            event.addCapability(StatsCap.KEY, PlayerStatsProvider())
+            val provider = PlayerStatsProvider()
+            event.addCapability(StatsCap.KEY, provider)
+            event.addListener(provider::invalidate)
         }
     }
 
@@ -78,11 +81,10 @@ object CommonForgeEvents {
             }
         }
 
-        if (event.isWasDeath) {
-            transferHeartEntitlements(oldP, newP)
-        }
-
         if (newP is ServerPlayer) {
+            (oldP as? ServerPlayer)?.let(fragmentRetry::forget)
+            HeartFragmentEntitlements.copyPlayerData(oldP.persistentData, newP.persistentData)
+            if (event.isWasDeath) confirmHeartEntitlement(newP)
             StatAttributeProjector.reapply(newP)
             Network.syncTo(newP)
         }
@@ -99,6 +101,7 @@ object CommonForgeEvents {
         val p = event.entity
         if (p is ServerPlayer) {
             val stats = StatsCap.get(p)
+            stats?.rebaselineInvalidPeak(p.experienceLevel)
             if (stats != null && stats.lifePeakLevel == 0 && stats.totalPointsThisLife() == 0) {
                 // Baseline to current (prevents retro points for existing worlds)
                 stats.lifePeakLevel = p.experienceLevel
@@ -110,6 +113,11 @@ object CommonForgeEvents {
             Network.syncTo(p)
             migrateLegacyPendingHearts(p)
         }
+    }
+
+    @SubscribeEvent
+    fun onLogout(event: PlayerEvent.PlayerLoggedOutEvent) {
+        (event.entity as? ServerPlayer)?.let(fragmentRetry::forget)
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -126,8 +134,12 @@ object CommonForgeEvents {
         val p = event.player
         if (p is ServerPlayer) {
             PointAwarder.tick(p)
-            // A dead player still ticks. Pay only after respawn/login inventory handlers finish.
-            if (p.isAlive) deliverPendingFragments(p)
+            // An event cancelled later in its dispatch can leave an XP snapshot even though
+            // the player survived. Clearing it must not affect previously earned obligations.
+            if (p.isAlive) {
+                HeartFragmentEntitlements.discardCapturedDeath(p.persistentData)
+                deliverPendingFragments(p)
+            }
         }
     }
 
@@ -137,9 +149,8 @@ object CommonForgeEvents {
         if (player.level().isClientSide || player.isSpectator) return
         if (!StillBeatingHeartAltarHandler.isBloodMagicLoaded()) return
 
-        // Configurable Death clears XP in its normal-priority death handler. Snapshot the
-        // level before that happens, but wait until LOWEST to confirm the death survived
-        // any cancellation before creating the heart.
+        // Configurable Death can clear XP before default handlers. This early snapshot
+        // is provisional until native death drops or a death-only clone confirms it.
         HeartFragmentEntitlements.captureFinalDeath(player.persistentData, player.experienceLevel)
         if (PlaytestDiagnostics.LOG.enabled("entitlement")) PlaytestDiagnostics.LOG.event(
             "entitlement", "heart.death", "server", "captured", "before_native_xp_removal", null)
@@ -152,18 +163,16 @@ object CommonForgeEvents {
         player.persistentData.putBoolean(LOST_ALLOCATION_TAG, (StatsCap.get(player)?.totalAllocated() ?: 0) > 0)
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
-    fun onLivingDeath(event: LivingDeathEvent) {
+    @SubscribeEvent(receiveCanceled = true)
+    fun onNativeDeathDrops(event: LivingDropsEvent) {
         val player = event.entity as? ServerPlayer ?: return
-        if (event.isCanceled) {
-            HeartFragmentEntitlements.discardCapturedDeath(player.persistentData)
-            if (PlaytestDiagnostics.LOG.enabled("entitlement")) PlaytestDiagnostics.LOG.event(
-                "entitlement", "heart.death", "server", "canceled", "capture_clear_returned", null)
-            return
-        }
-        if (player.level().isClientSide || player.isSpectator) return
-        if (!StillBeatingHeartAltarHandler.isBloodMagicLoaded()) return
+        // Native ServerPlayer.die reaches this Forge hook only after LivingDeathEvent
+        // dispatch accepts death. Cancelling drops is not cancelling death.
+        if (player.isDeadOrDying) confirmHeartEntitlement(player)
+    }
 
+    private fun confirmHeartEntitlement(player: ServerPlayer) {
+        if (player.level().isClientSide || player.isSpectator || !StillBeatingHeartAltarHandler.isBloodMagicLoaded()) return
         HeartFragmentEntitlements.finalizeCapturedDeath(player.persistentData)?.let { entitlement ->
             val enqueued = HeartFragmentEntitlements.enqueue(player.persistentData, entitlement)
             if (PlaytestDiagnostics.LOG.enabled("entitlement")) PlaytestDiagnostics.LOG.event(
@@ -172,55 +181,35 @@ object CommonForgeEvents {
         }
     }
 
-    private fun transferHeartEntitlements(from: Player, to: Player) {
-        val fromData = from.persistentData
-        val toData = to.persistentData
-        listOf(
-            "per_life_rpg_stats_captured_heart_entitlement",
-            "per_life_rpg_stats_pending_heart_fragment_entitlements",
-            "per_life_rpg_stats_next_heart_entitlement_sequence",
-            "per_life_rpg_stats_completed_heart_entitlement_through",
-            "per_life_rpg_stats_unresolved_heart_entitlement",
-            LEGACY_PENDING_HEARTS_TAG
-        ).forEach { key ->
-            if (fromData.contains(key)) {
-                fromData.get(key)?.let { toData.put(key, it.copy()) }
-                fromData.remove(key)
-            }
-        }
-    }
-
     private fun migrateLegacyPendingHearts(player: ServerPlayer) {
         val data = player.persistentData
-        if (!data.contains(LEGACY_PENDING_HEARTS_TAG, Tag.TAG_LIST.toInt())) return
-        val legacy = data.getList(LEGACY_PENDING_HEARTS_TAG, Tag.TAG_COMPOUND.toInt())
-        val rows = (0 until legacy.size).mapNotNull { index ->
-            val saved = legacy.getCompound(index)
-            val stack = ItemStack.of(saved)
-            if (!stack.`is`(ModItems.STILL_BEATING_HEART.get()) || !StillBeatingHeartData.isValid(stack)) return@mapNotNull null
-            HeartFragmentEntitlements.LegacyHeart(
-                level = StillBeatingHeartData.getLevel(stack),
-                fingerprint = saved.toString()
-            )
+        if (!data.contains(HeartFragmentEntitlements.LEGACY_PENDING_HEARTS_TAG)) return
+        val scale = try {
+            com.goodcontent.perliferpgstats.common.config.HeartFragmentConfig.entitlementScale()
+        } catch (_: RuntimeException) {
+            return // No configured value: leave every source row intact for a later login.
         }
-        HeartFragmentEntitlements.migrateLegacyPending(data, rows)
-        // A repeated migration derives the same UUIDs until this removal persists, so it cannot
-        // duplicate rewards across a crash/reconnect boundary.
-        data.remove(LEGACY_PENDING_HEARTS_TAG)
+        HeartFragmentEntitlements.migrateLegacyPending(data, scale) { saved ->
+            val stack = ItemStack.of(saved)
+            if (stack.`is`(ModItems.STILL_BEATING_HEART.get()) && StillBeatingHeartData.fragments(stack) == 0L) {
+                StillBeatingHeartData.getLevel(stack)
+            } else null
+        }
     }
 
     private fun deliverPendingFragments(player: ServerPlayer) {
-        val data = player.persistentData
-        val entitlement = HeartFragmentEntitlements.nextPending(data) ?: return
-        // One ordinary stack per player tick bounds inventory work even for a very large exact
-        // entitlement; no fragment entities are ever spawned as an overflow fallback.
-        val offered = entitlement.fragments.min(java.math.BigInteger.valueOf(64)).intValueExact()
-        val stack = ItemStack(ModItems.HEART_FRAGMENT.get(), offered)
-        player.inventory.add(stack)
-        val delivered = java.math.BigInteger.valueOf((offered - stack.count).toLong())
-        if (delivered <= java.math.BigInteger.ZERO) return
-        check(HeartFragmentEntitlements.recordDelivery(data, entitlement.id, delivered)) {
-            "Heart entitlement disappeared during delivery: ${entitlement.id}"
+        // Inventory.add can discard an uninserted remainder for instabuild players.
+        // Keep the earned entitlement pending until ordinary inventory insertion applies.
+        if (player.abilities.instabuild || player.isSpectator) return
+        if (!fragmentRetry.mayAttempt(player, player.tickCount)) return
+        // One ordinary stack per tick while insertion makes progress. An empty or
+        // invalid ledger never attempts inventory work or incurs a no-capacity delay.
+        HeartFragmentEntitlements.deliverPending(player.persistentData, 64) { offered ->
+            val stack = ItemStack(ModItems.HEART_FRAGMENT.get(), offered)
+            player.inventory.add(stack)
+            (offered - stack.count).also { inserted ->
+                if (inserted == 0) fragmentRetry.noCapacity(player, player.tickCount)
+            }
         }
     }
 
