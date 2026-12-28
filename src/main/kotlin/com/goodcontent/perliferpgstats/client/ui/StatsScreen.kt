@@ -3,6 +3,7 @@ package com.goodcontent.perliferpgstats.client.ui
 import com.goodcontent.perliferpgstats.client.cache.ClientCache
 import com.goodcontent.perliferpgstats.client.cache.ClientEffectDef
 import com.goodcontent.perliferpgstats.client.cache.ClientStatDef
+import com.goodcontent.perliferpgstats.client.input.KeybindRegister
 import com.goodcontent.perliferpgstats.client.ui.StatsScreenLayoutPolicy.CARD_PADDING
 import com.goodcontent.perliferpgstats.client.ui.StatsScreenLayoutPolicy.EFFECT_GAP
 import com.goodcontent.perliferpgstats.client.ui.StatsScreenLayoutPolicy.LINE_HEIGHT
@@ -10,7 +11,6 @@ import com.goodcontent.perliferpgstats.client.ui.StatsScreenLayoutPolicy.PURPOSE
 import com.goodcontent.perliferpgstats.client.ui.StatsScreenLayoutPolicy.VALUE_WIDTH
 import com.goodcontent.perliferpgstats.common.network.Network
 import com.goodcontent.perliferpgstats.common.salience.AspectIdentity
-import com.goodcontent.perliferpgstats.common.sound.ModSounds
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
@@ -18,7 +18,6 @@ import net.minecraft.client.gui.narration.NarratedElementType
 import net.minecraft.client.gui.narration.NarrationElementOutput
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.resources.language.I18n
-import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.util.FormattedCharSequence
@@ -123,7 +122,7 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
         if (!updateAuthority() && edit.editable && draft.add(def.id, def.maxPoints)) {
             AspectIdentity.fromStatId(def.id)?.let { aspect ->
                 pulses[def.id] = 8
-                minecraft?.soundManager?.play(SimpleSoundInstance.forUI(ModSounds.forAspect(aspect), 1f, .25f))
+                AspectAllocationCue.play(minecraft, aspect)
             }
             refreshButtons()
         }
@@ -210,7 +209,7 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
             val heading = if (group != previousGroup) text("group_$group") else null
             previousGroup = group
             EffectRow(effect, font.split(effectName(effect.attributeId), labelWidth), heading,
-                range = effect.available && effect.attributeId == "goety:spell_range",
+                range = effect.available && StatsEffectPresentation.usesIntegerRange(effect),
                 equipped = effect.available && def.id.substringAfter(':') in setOf("endurance", "renewal"))
         }
         return Card(def, font.split(purpose(def), cardWidth - 2 * CARD_PADDING), effects)
@@ -258,10 +257,13 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
         if (active.isEmpty()) return text("unavailable_short")
         val points = draft.points(def.id)
         val pending = draft.pending(def.id) > 0
-        if (!pending && def.maxPoints >= 0 && points >= def.maxPoints) return text("at_cap")
+        if (!pending && !StatsEffectPresentation.canPreviewNext(points, def.maxPoints)) return text("at_cap")
         val values = active.map { effect ->
-            val proposed = effectReading(def, effect, points, movementBase)
-            val delta = if (pending) proposed.bonus - effectReading(def, effect, committedPoints(def), movementBase).bonus else proposed.next
+            val proposed = effectReading(def, effect, points, movementBase) ?: return@map text("reading_unknown").string
+            val delta = if (pending) {
+                val current = effectReading(def, effect, committedPoints(def), movementBase) ?: return@map text("reading_unknown").string
+                proposed.bonus - current.bonus
+            } else proposed.next
             StatsEffectPresentation.format(delta, proposed.percent)
         }.distinct().joinToString(" / ")
         return Component.literal(if (active.size < property.ids.size) "$values *" else values)
@@ -337,28 +339,35 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
                              movementBase: Double): List<String> {
         val current = effectReading(def, effect, committed, movementBase)
         val proposed = effectReading(def, effect, points, movementBase)
-        return listOf(StatsEffectPresentation.format(current.bonus, current.percent),
-            StatsEffectPresentation.format(proposed.bonus, proposed.percent),
-            if (def.maxPoints >= 0 && points >= def.maxPoints) "—"
-            else StatsEffectPresentation.format(proposed.next, proposed.percent))
+        val unknown = text("reading_unknown").string
+        return listOf(current?.let { StatsEffectPresentation.format(it.bonus, it.percent) } ?: unknown,
+            proposed?.let { StatsEffectPresentation.format(it.bonus, it.percent) } ?: unknown,
+            if (!StatsEffectPresentation.canPreviewNext(points, def.maxPoints)) "—"
+            else proposed?.let { StatsEffectPresentation.format(it.next, it.percent) } ?: unknown)
     }
 
     private fun effectNotes(def: ClientStatDef, row: EffectRow, committed: Int, points: Int,
                             movementBase: Double): List<Component> = buildList {
         val effect = row.effect
-        val milestone = if (row.range) spellRangeAt(def, effect, 20)
-            else StatsEffectPresentation.read(effect, 20, movementBase)
-        add(text(if (effect.available) "landmark_20" else "landmark_20_unavailable",
-            StatsEffectPresentation.format(milestone.bonus, milestone.percent)))
+        StatsEffectPresentation.milestonePoint(def.maxPoints)?.let { point ->
+            val milestone = if (row.range) spellRangeAt(def, effect, point) else StatsEffectPresentation.read(effect, point, movementBase)
+            if (milestone != null) add(text(if (effect.available) "landmark_points" else "landmark_points_unavailable",
+                point, StatsEffectPresentation.format(milestone.bonus, milestone.percent)))
+        }
         if (row.range) {
             val raw = StatsEffectPresentation.read(effect, points)
-            add(text("range_progress", StatsEffectPresentation.format(raw.bonus, false),
-                StatsEffectPresentation.format(raw.next, false)))
+            val value = StatsEffectPresentation.format(raw.bonus, false)
+            val canAdvance = StatsEffectPresentation.canPreviewNext(points, def.maxPoints)
+            add(if (canAdvance) text("range_progress", value, StatsEffectPresentation.format(raw.next, false))
+                else text("range_progress_at_cap", value))
+            val live = liveAttribute(effect.attributeId)?.takeIf(Double::isFinite)
             val cap = def.maxPoints.takeIf { it >= 0 }
-            val threshold = StatsEffectPresentation.nextSpellRangePoint(effect, points, committed,
-                liveAttribute(effect.attributeId) ?: 0.0, cap)
-            add(threshold?.let { text("range_threshold", it) } ?: if (cap != null) text("range_no_threshold")
-                else text("range_no_threshold_window", StatsEffectPresentation.UNCAPPED_RANGE_LOOKAHEAD))
+            if (live == null) add(text("range_unknown"))
+            else if (canAdvance) {
+                val threshold = StatsEffectPresentation.nextSpellRangePoint(effect, points, committed, live, cap)
+                add(threshold?.let { text("range_threshold", it) } ?: if (cap != null) text("range_no_threshold")
+                    else text("range_no_threshold_window", StatsEffectPresentation.UNCAPPED_RANGE_LOOKAHEAD))
+            }
         } else if (row.equipped) {
             val equipped = StatsEffectPresentation.formatEquipped(liveAttribute(effect.attributeId))
             add(if (equipped == null) text("equipped_unknown") else text("equipped_total", equipped))
@@ -404,12 +413,12 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
     private fun committedPoints(def: ClientStatDef) = snapshot.allocations[def.id] ?: 0
 
     private fun effectReading(def: ClientStatDef, effect: ClientEffectDef, points: Int, movementBase: Double) =
-        if (effect.attributeId == "goety:spell_range") spellRangeAt(def, effect, points)
+        if (StatsEffectPresentation.usesIntegerRange(effect)) spellRangeAt(def, effect, points)
         else StatsEffectPresentation.read(effect, points, movementBase)
 
     private fun spellRangeAt(def: ClientStatDef, effect: ClientEffectDef, points: Int) =
-        StatsEffectPresentation.effectiveSpellRange(effect, points, snapshot.allocations[def.id] ?: 0,
-            liveAttribute(effect.attributeId) ?: 0.0)
+        StatsEffectPresentation.effectiveRangeIfKnown(effect, points, snapshot.allocations[def.id] ?: 0,
+            liveAttribute(effect.attributeId))
 
     private fun liveAttribute(id: String): Double? {
         val attribute = ForgeRegistries.ATTRIBUTES.getValue(ResourceLocation.tryParse(id) ?: return null) ?: return null
@@ -463,8 +472,17 @@ class StatsScreen @JvmOverloads constructor(private val returnTo: Screen? = null
     override fun onClose() { if (!edit.waiting) minecraft?.setScreen(returnTo) }
     override fun isPauseScreen() = false
 
-    override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int) =
-        super.mouseClicked(layout.logical(mouseX), layout.logical(mouseY), button)
+    // IN_GAME conflict context is intentionally retained for opening. Screen input matches
+    // the configured physical binding directly, so a rebind closes through this screen's owner.
+    override fun keyPressed(keyCode: Int, scanCode: Int, modifiers: Int): Boolean {
+        if (KeybindRegister.mapping().matches(keyCode, scanCode)) { onClose(); return true }
+        return super.keyPressed(keyCode, scanCode, modifiers)
+    }
+
+    override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (KeybindRegister.mapping().matchesMouse(button)) { onClose(); return true }
+        return super.mouseClicked(layout.logical(mouseX), layout.logical(mouseY), button)
+    }
 
     override fun mouseReleased(mouseX: Double, mouseY: Double, button: Int) =
         super.mouseReleased(layout.logical(mouseX), layout.logical(mouseY), button)

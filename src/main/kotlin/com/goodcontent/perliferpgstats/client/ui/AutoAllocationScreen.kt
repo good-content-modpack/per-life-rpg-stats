@@ -10,7 +10,6 @@ import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import java.util.UUID
-import kotlin.math.roundToInt
 
 /** One planned attribute for each earned Minecraft experience level. */
 class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.translatable("screen.per_life_rpg_stats.auto_plan")) {
@@ -23,11 +22,13 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
     private var centeredLevel = (initial.lifePeak.toLong() + 1).coerceIn(1L, AutoAllocationPlan.MAX_ENTRIES.toLong()).toInt()
     private var dragX: Double? = null
     private var dragRemainder = 0.0
+    private val wheel = PlanWheel()
+    private val definitionBasis = PlanDefinitions()
     private val pageWidth get() = minOf(600, width - 16)
     private val pageHeight get() = minOf(330, height - 16)
     private val left get() = (width - pageWidth) / 2
     private val top get() = (height - pageHeight) / 2
-    private val cardWidth = 48
+    private fun cards() = PlanTimeline.cards(left, pageWidth, width / 2, timelineY, centeredLevel)
 
     override fun init() {
         super.init()
@@ -63,6 +64,7 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
         })
         updateSubmitButton()
         val definitions = ClientCache.defs
+        definitionBasis.refresh(definitions)
         val buttonWidth = minOf(450, pageWidth - 24)
         val stride = minOf(28, (timelineY - (top + 65)) / definitions.size.coerceAtLeast(1)).coerceAtLeast(1)
         val xButton = width / 2 - buttonWidth / 2
@@ -76,7 +78,7 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
                 it[0], it[1], it[2]) } ?: name
             addRenderableWidget(planButton(xButton, top + 60 + index * stride, buttonWidth, minOf(stride, 24),
                 label, properties?.let { listOf(name) + it }, def.id) {
-                if (edit.waiting) return@planButton
+                if (edit.waiting || ClientCache.defs.none { it.id == def.id }) return@planButton
                 val slot = centeredLevel - 1
                 while (plan.size <= slot) plan.add("")
                 plan[slot] = def.id
@@ -103,25 +105,20 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
         centered(graphics, "RECORD / LEVEL PLAN", width / 2, y + 8, ink)
         centered(graphics, "Level $centeredLevel: choose an attribute", width / 2, y + 48, ink)
         graphics.fill(x + 10, timelineY - 5, x + pageWidth - 10, timelineY - 4, border)
-        val mid = width / 2
-        val visible = (pageWidth - 24) / cardWidth
-        val half = visible / 2
         var hoveredEntry: Component? = null
-        for (offset in -half..half) {
-            val level = centeredLevel + offset
-            if (level !in 1..AutoAllocationPlan.MAX_ENTRIES) continue
-            val cardX = mid + offset * cardWidth - (cardWidth - 3) / 2
-            if (cardX < x + 10 || cardX + cardWidth - 3 > x + pageWidth - 10) continue
+        for (card in cards()) {
+            val level = card.level
+            val cardX = card.x
             val assigned = plan.getOrNull(level - 1).orEmpty()
-            graphics.fill(cardX, timelineY, cardX + cardWidth - 3, timelineY + 34,
+            graphics.fill(cardX, card.y, cardX + card.width, card.y + card.height,
                 if (level == centeredLevel) BetterUiTheme.color(0xFFBCCDAF.toInt(), 0xFF547B61.toInt())
                 else BetterUiTheme.color(0xFFD7C8A7.toInt(), 0xFF2D4237.toInt()))
             centered(graphics, "Lv $level", cardX + 22, timelineY + 4, ink)
-            val definition = ClientCache.defs.firstOrNull { it.id == assigned }
+            val definition = definitionBasis.byId[assigned]
             val entryLabel = definition?.let { Component.translatable(it.nameKey) }
             val obsolete = assigned.isNotEmpty() && definition == null
             val name = if (obsolete) Component.translatable("screen.per_life_rpg_stats.obsolete_plan").string else entryLabel?.string
-            if (mouseX in cardX until (cardX + cardWidth - 3) && mouseY in timelineY until (timelineY + 34)) {
+            if (card.hit(mouseX.toDouble(), mouseY.toDouble())) {
                 hoveredEntry = if (obsolete) Component.translatable("screen.per_life_rpg_stats.obsolete_plan_hint", assigned) else entryLabel
             }
             val entryColor = definition?.let { it.color or 0xFF000000.toInt() } ?: ink
@@ -130,7 +127,7 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
         centered(graphics, when {
             edit.needsReview -> Component.translatable("screen.per_life_rpg_stats.auto_plan_conflict").string
             edit.waiting -> Component.translatable("screen.per_life_rpg_stats.auto_plan_pending").string
-            plan.any { it.isNotEmpty() && ClientCache.defs.none { def -> def.id == it } } ->
+            definitionBasis.obsolete(plan) ->
                 Component.translatable("screen.per_life_rpg_stats.obsolete_plan_hint_short").string
             else -> "DRAG OR SCROLL LEVELS"
         }, width / 2, y + pageHeight - 14, muted)
@@ -177,23 +174,22 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
     }
 
     override fun mouseClicked(mouseX: Double, mouseY: Double, button: Int): Boolean {
-        if (button == 0 && mouseY in timelineY.toDouble()..(timelineY + 34).toDouble()) {
+        if (button == 0) cards().firstOrNull { it.hit(mouseX, mouseY) }?.let { card ->
             dragX = mouseX
             dragRemainder = 0.0
-            val offset = ((mouseX - width / 2) / cardWidth).roundToInt()
-            centeredLevel = (centeredLevel + offset).coerceIn(1, AutoAllocationPlan.MAX_ENTRIES)
+            centeredLevel = card.level
             return true
         }
         return super.mouseClicked(mouseX, mouseY, button)
     }
 
     override fun mouseDragged(mouseX: Double, mouseY: Double, button: Int, dragX: Double, dragY: Double): Boolean {
-        val oldX = this.dragX ?: return super.mouseDragged(mouseX, mouseY, button, dragX, dragY)
+        val oldX = this.dragX?.takeIf { button == 0 } ?: return super.mouseDragged(mouseX, mouseY, button, dragX, dragY)
         dragRemainder += oldX - mouseX
-        val steps = (dragRemainder / cardWidth).toInt()
+        val steps = (dragRemainder / PlanTimeline.STEP).toInt()
         if (steps != 0) {
             centeredLevel = (centeredLevel + steps).coerceIn(1, AutoAllocationPlan.MAX_ENTRIES)
-            dragRemainder -= steps * cardWidth
+            dragRemainder -= steps * PlanTimeline.STEP
         }
         this.dragX = mouseX
         return true
@@ -205,7 +201,7 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
     }
 
     override fun mouseScrolled(mouseX: Double, mouseY: Double, scrollDelta: Double): Boolean {
-        centeredLevel = (centeredLevel - scrollDelta.toInt()).coerceIn(1, AutoAllocationPlan.MAX_ENTRIES)
+        centeredLevel = wheel.move(centeredLevel, scrollDelta)
         return true
     }
 
@@ -216,7 +212,8 @@ class AutoAllocationScreen(private val returnTo: Screen) : Screen(Component.tran
             return
         }
         if (edit.waiting && ++pendingTicks >= 100) edit.timeout()
-        updateSubmitButton()
+        if (definitionBasis.refresh(ClientCache.defs)) rebuildWidgets()
+        else updateSubmitButton()
     }
 
     private fun updateSubmitButton() {

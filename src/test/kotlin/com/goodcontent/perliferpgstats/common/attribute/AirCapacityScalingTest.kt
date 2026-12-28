@@ -6,6 +6,15 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class AirCapacityScalingTest {
+    @Test fun `decrease discards only excess and an increase never refills`() {
+        val raised = AirCapacityScaling.maxAir(300, 1.5)
+        val restored = AirCapacityScaling.maxAir(300, 1.0)
+        assertEquals(raised, AirCapacityScaling.clampCurrent(raised, raised))
+        assertEquals(restored, AirCapacityScaling.clampCurrent(raised, restored))
+        assertEquals(120, AirCapacityScaling.clampCurrent(120, restored))
+        assertEquals(120, AirCapacityScaling.clampCurrent(120, raised))
+        assertEquals(-19, AirCapacityScaling.clampCurrent(-19, restored))
+    }
     @Test
     fun `lungs raise underwater air capacity with diminishing returns`() {
         val curve = CurveDef(cap = 1.0, k = 20.0, min = 0.0, max = 1.0)

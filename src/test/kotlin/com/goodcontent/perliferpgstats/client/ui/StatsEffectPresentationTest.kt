@@ -16,6 +16,40 @@ class StatsEffectPresentationTest {
         assertEquals("+2.86%", StatsEffectPresentation.format(read.next, read.percent))
     }
 
+    @Test fun `zero points never applies positive floors or negative ceilings`() {
+        for ((min, max, first) in listOf(Triple(0.5, 1.0, 0.5), Triple(-1.0, -0.5, -0.5))) {
+            val curve = ClientCurveDef("linear", 0.0, 0.0, 0.1, min, max)
+            val defined = ClientEffectDef("test:attribute", 0, curve)
+            val initial = StatsEffectPresentation.read(defined, 0)
+            assertEquals(0.0, initial.bonus)
+            assertEquals(first, initial.next)
+            assertEquals(first, StatsEffectPresentation.read(defined, 1).bonus)
+        }
+    }
+
+    @Test fun `range projection requires additive operation and an actual finite reading`() {
+        val range = ClientEffectDef("goety:spell_range", 0,
+            ClientCurveDef("linear", 0.0, 0.0, .25, 0.0, 5.0), displayAsPercent = false)
+        val multiplier = range.copy(operation = 1, displayAsPercent = true)
+        assertFalse(StatsEffectPresentation.usesIntegerRange(multiplier))
+        assertNull(StatsEffectPresentation.effectiveRangeIfKnown(multiplier, 1, 0, 5.0))
+        assertEquals("+25%", StatsEffectPresentation.format(StatsEffectPresentation.read(multiplier, 1).bonus, true))
+        assertNull(StatsEffectPresentation.effectiveRangeIfKnown(range, 1, 1, null))
+        assertNull(StatsEffectPresentation.effectiveRangeIfKnown(range, 1, 1, Double.NaN))
+        assertNull(StatsEffectPresentation.nextSpellRangePoint(range, 1, 1, null))
+        assertEquals(0.25, StatsEffectPresentation.read(range, 1).bonus)
+    }
+
+    @Test fun `milestone and next point are bounded by the actual stat cap`() {
+        assertEquals(4, StatsEffectPresentation.milestonePoint(4))
+        assertNull(StatsEffectPresentation.milestonePoint(0))
+        assertEquals(20, StatsEffectPresentation.milestonePoint(-1))
+        assertTrue(StatsEffectPresentation.canPreviewNext(3, 4))
+        assertFalse(StatsEffectPresentation.canPreviewNext(3 + 1, 4)) // pending point reaches cap
+        assertFalse(StatsEffectPresentation.canPreviewNext(4, 4)) // already committed at cap
+        assertFalse(StatsEffectPresentation.canPreviewNext(Int.MAX_VALUE, -1))
+    }
+
     @Test
     fun `reductions read as less spread recoil and harmful duration`() {
         for (id in listOf("arrow_spread_reduction", "recoil_reduction", "dispersion_reduction", "harmful_effect_duration_reduction")) {
@@ -52,6 +86,10 @@ class StatsEffectPresentationTest {
         assertEquals("+0.000025%", StatsEffectPresentation.format(.00000025, true))
         assertEquals("+0.00000025", StatsEffectPresentation.format(.00000025, false))
         assertEquals("—", StatsEffectPresentation.format(0.0, true))
+        assertEquals("+0.00000005%", StatsEffectPresentation.format(5e-10, true))
+        val tiny = StatsEffectPresentation.format(2e-9, false)
+        assertEquals(2e-9, tiny.toDouble())
+        assertEquals(-2e-9, StatsEffectPresentation.format(-2e-9, false).toDouble())
     }
 
     @Test

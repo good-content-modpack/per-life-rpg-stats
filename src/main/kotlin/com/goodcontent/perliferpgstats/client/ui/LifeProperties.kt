@@ -17,6 +17,7 @@ internal object LifeProperties {
 
     // A data pack can add or replace effects. Show its full table rather than hiding unknown rows.
     fun forStat(def: ClientStatDef) = roster[def.id]?.takeIf { props ->
-        def.effects.all { effect -> props.any { effect.attributeId in it.ids } }
+        val ids = HashSet<String>()
+        def.effects.all { effect -> ids.add(effect.attributeId) && props.any { effect.attributeId in it.ids } }
     }
 }

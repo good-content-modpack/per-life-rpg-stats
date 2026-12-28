@@ -4,9 +4,11 @@ import com.goodcontent.perliferpgstats.api.event.LifeAllocationEvent
 import com.goodcontent.perliferpgstats.common.data.PlayerStats
 import net.minecraft.server.level.ServerPlayer
 import net.minecraftforge.common.MinecraftForge
+import java.util.UUID
 
 internal object LifeAllocationEvents {
-    fun newEpisode(player: ServerPlayer): String = "${player.uuid}:life:${player.server.tickCount}"
+    fun newEpisode(player: ServerPlayer): String = newEpisode(player.uuid)
+    internal fun newEpisode(playerId: UUID): String = "$playerId:life:${UUID.randomUUID()}"
 
     fun beginEpisode(stats: PlayerStats, episodeId: String): String? {
         if (stats.unspentPoints <= 0) {

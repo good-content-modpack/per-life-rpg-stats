@@ -6,6 +6,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class LifeAllocationEventsTest {
+    @Test fun `independent episodes for the same player never share an uptime token`() {
+        val player = java.util.UUID(1, 1)
+        val first = LifeAllocationEvents.newEpisode(player)
+        val next = LifeAllocationEvents.newEpisode(player)
+        kotlin.test.assertNotEquals(first, next)
+        val original = PlayerStats().apply { unspentPoints = 1 }
+        assertEquals(first, LifeAllocationEvents.beginEpisode(original, first))
+        val recovered = PlayerStats().apply { deserializeNBT(original.serializeNBT()) }
+        assertEquals(first, recovered.lifeAllocationEpisode)
+        assertNull(LifeAllocationEvents.beginEpisode(recovered, next))
+    }
     @Test
     fun `availability begins exactly one episode until it is spent`() {
         val stats = PlayerStats().apply { unspentPoints = 1 }

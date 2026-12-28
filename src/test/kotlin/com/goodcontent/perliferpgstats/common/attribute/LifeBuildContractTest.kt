@@ -49,6 +49,9 @@ class LifeBuildContractTest {
     fun `retired aerial helper remains numerically pinned but has no active Life definition or registration`() {
         assertEquals(1.84f, LifeEffectsMath.airAttackCost(2f, 0.08), 1e-5f)
         assertTrue(LifeEffectsMath.airAttackCost(0.0001f, 1.0) > 0f)
+        assertEquals(0.0001f, LifeEffectsMath.airAttackCost(0.0001f, 1.0))
+        assertEquals(Float.MIN_VALUE, LifeEffectsMath.airAttackCost(Float.MIN_VALUE, 0.08))
+        assertEquals(-1f, LifeEffectsMath.airAttackCost(-1f, 0.08))
         assertEquals(0f, LifeEffectsMath.airAttackCost(0f, 0.99))
         assertEquals(12f, LifeEffectsMath.airSlashDamage(10f, 0.30), 1e-5f)
         assertEquals(10f, LifeEffectsMath.airSlashDamage(10f, 0.0))

@@ -42,6 +42,7 @@ object RpgStatsVisualHarness {
             simulatedAllIntegrations = true),
         Case("presentation-only-all-available-no-points-gui3", exhausted = true, simulatedAllIntegrations = true)
     )
+    private val watchdog = HarnessWatchdog().apply { enter("startup waiting for overlay and initial screen", 60) }
     private var startupTicks = 0
     private var caseIndex = -1
     private var ticks = 0
@@ -61,6 +62,7 @@ object RpgStatsVisualHarness {
 
     private fun tickChecked(event: TickEvent.ClientTickEvent) {
         if (event.phase != TickEvent.Phase.END) return
+        watchdog.checkDeadline()
         val mc = Minecraft.getInstance()
         if (finished) {
             if (++ticks > 15) mc.stop()
@@ -99,13 +101,19 @@ object RpgStatsVisualHarness {
             }
         }
         capturing = true
+        watchdog.enter("screenshot callback for ${case.name}", 30)
         val fileName = "allocation-inline-${case.name}.png"
         Screenshot.grab(mc.gameDirectory, fileName, mc.mainRenderTarget) { message ->
             println("RPG_STATS_REVIEW captured=$fileName framebuffer=${case.width}x${case.height} scale=$scale $message")
             mc.execute {
                 try {
+                    watchdog.checkDeadline()
+                    check((message.contents as? net.minecraft.network.chat.contents.TranslatableContents)?.key == "screenshot.success") {
+                        "Screenshot failed for ${case.name}: ${message.string}"
+                    }
                     capturing = false
                     if (caseIndex + 1 < cases.size) open(mc, caseIndex + 1) else {
+                        watchdog.enter("shutdown after final capture", 20)
                         finished = true
                         ticks = 0
                         println("RPG_STATS_REVIEW PASS ${cases.size} native UI captures; draft/reset/undo/cap/return callbacks verified; no pointer simulation")
@@ -119,6 +127,7 @@ object RpgStatsVisualHarness {
         caseIndex = index
         ticks = 0
         val case = cases[index]
+        watchdog.enter("opening and rendering ${case.name}", 30)
         mc.window.setWindowed(case.width, case.height)
         mc.options.guiScale().set(case.scale)
         mc.resizeDisplay()

@@ -7,6 +7,24 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class HeartFragmentDataTest {
+    @Test fun `legacy preview only admits actual level carriers`() {
+        com.goodcontent.perliferpgstats.TestMinecraftBootstrap.bootstrap()
+        val untagged = net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK)
+        kotlin.test.assertNull(StillBeatingHeartData.legacyLevel(untagged))
+        untagged.orCreateTag.put(StillBeatingHeartData.DATA_TAG, net.minecraft.nbt.CompoundTag().apply { putInt("level", 0) })
+        kotlin.test.assertNull(StillBeatingHeartData.legacyLevel(untagged))
+        val tagged = StillBeatingHeartData.createForLevel(20, net.minecraft.world.item.Items.STICK)
+        assertEquals(20, StillBeatingHeartData.legacyLevel(tagged))
+    }
+
+    @Test fun `legacy value cache uses exact level and effective scale with bounded retention`() {
+        val a = HeartFragmentData.legacyRedemption(261, 2)
+        kotlin.test.assertSame(a, HeartFragmentData.legacyRedemption(261, 2))
+        kotlin.test.assertNotEquals(a, HeartFragmentData.legacyRedemption(261, 4))
+        repeat(80) { HeartFragmentData.legacyRedemption(261 + it, 4) }
+        assertTrue(HeartFragmentData.legacyCacheSize() <= 32)
+        assertEquals(a, HeartFragmentData.legacyRedemption(261, 2))
+    }
     @Test fun `legacy heart redemption is zero at zero and strictly increases for reachable positive levels`() {
         assertEquals(BigInteger.ZERO, HeartFragmentData.legacyRedemption(0))
         val values = (1..30).map { HeartFragmentData.legacyRedemption(it).longValueExact() }

@@ -60,7 +60,7 @@ class StatReloadListener : SimpleJsonResourceReloadListener(GSON, "stats") {
             }
         }
         return parsed.entries.sortedWith(compareBy({ it.value.order }, { it.key.toString() }))
-            .associate { it.key to it.value }.also(RegistryState::set)
+            .associate { it.key to it.value }.let(RegistryState::set)
     }
 
     private fun finiteNumber(obj: JsonObject, field: String, omitted: Double): Double {
@@ -71,9 +71,8 @@ class StatReloadListener : SimpleJsonResourceReloadListener(GSON, "stats") {
 
     private fun broadcastDefsAndReapply(server: MinecraftServer) {
         val defs = RegistryState.activeSnapshot().values.toList()
-        Network.sendToAll(S2CStatDefsSync.fromDefs(defs))
-
         for (p in server.playerList.players) {
+            Network.sendTo(p, S2CStatDefsSync.fromDefs(defs, p.attributes))
             StatAttributeProjector.reapply(p)
             Network.syncTo(p)
         }

@@ -3,6 +3,7 @@ package com.goodcontent.perliferpgstats.common.event
 import com.goodcontent.perliferpgstats.RpgStatsMod
 import com.goodcontent.perliferpgstats.diagnostics.PlaytestDiagnostics
 import com.goodcontent.perliferpgstats.diagnostics.ProgressionOutcomes
+import com.goodcontent.perliferpgstats.common.attribute.AirCapacityScaling
 import com.goodcontent.perliferpgstats.common.attribute.MiningSpeedScaling
 import com.goodcontent.perliferpgstats.common.attribute.ModAttributes
 import com.goodcontent.perliferpgstats.common.attribute.StatAttributeProjector
@@ -108,7 +109,7 @@ object CommonForgeEvents {
             }
 
             // Send defs first, then stats snapshot
-            Network.sendTo(p, S2CStatDefsSync.fromDefs(RegistryState.activeSnapshot().values.toList()))
+            Network.sendTo(p, S2CStatDefsSync.fromDefs(RegistryState.activeSnapshot().values.toList(), p.attributes))
             StatAttributeProjector.reapply(p)
             Network.syncTo(p)
             migrateLegacyPendingHearts(p)
@@ -137,6 +138,9 @@ object CommonForgeEvents {
             // An event cancelled later in its dispatch can leave an XP snapshot even though
             // the player survived. Clearing it must not affect previously earned obligations.
             if (p.isAlive) {
+                val air = p.airSupply
+                val clamped = AirCapacityScaling.clampCurrent(air, p.maxAirSupply)
+                if (clamped < air) p.airSupply = clamped
                 HeartFragmentEntitlements.discardCapturedDeath(p.persistentData)
                 deliverPendingFragments(p)
             }

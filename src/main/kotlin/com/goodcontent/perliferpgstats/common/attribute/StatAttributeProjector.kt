@@ -61,7 +61,7 @@ object StatAttributeProjector {
                 val id = ResourceLocation.tryParse(statId) ?: continue
                 val def = defs[id] ?: continue
                 for (effect in def.effects.filterIsInstance<AttributeEffect>()) {
-                    if (EffectAvailability.isAvailable(effect)) add(EffectRow(statId, points, effect))
+                    if (EffectAvailability.isAvailable(effect, player.attributes)) add(EffectRow(statId, points, effect))
                 }
             }
         }

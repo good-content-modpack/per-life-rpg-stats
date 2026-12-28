@@ -28,6 +28,22 @@ class LifePropertiesTest {
         }
     }
 
+    @Test fun `registered ranged attributes have English descriptions`() {
+        val source = java.io.File("src/main/kotlin/com/goodcontent/perliferpgstats/common/attribute/ModAttributes.kt").readText()
+        val ids = Regex("RangedAttribute\\(\"(attribute\\.name\\.per_life_rpg_stats\\.[a-z_]+)\"").findAll(source)
+            .map { it.groupValues[1] }.toSet()
+        assertEquals(17, ids.size)
+        val language = json("/assets/per_life_rpg_stats/lang/en_us.json")
+        ids.forEach { assertTrue(language.has(it) && language.get(it).asString.isNotBlank(), it) }
+    }
+
+    @Test fun `a known duplicate attribute forces full detail instead of dropping a modifier`() {
+        val impact = ClientEffectDef("epicfight:impact", 0, curve, available = true)
+        val def = ClientStatDef("per_life_rpg_stats:power", "power", -1, listOf(impact, impact.copy(operation = 1)))
+        assertNull(LifeProperties.forStat(def))
+        assertNotNull(LifeProperties.forStat(def.copy(effects = listOf(impact))))
+    }
+
     @Test fun `compact overview leaves room for three readings controls and footer actions`() {
         val cards = List(5) { StatsScreenLayoutPolicy.MIN_CARD_HEIGHT }
         for ((w, h) in listOf(320 to 180, 427 to 240, 640 to 360, 960 to 540)) {

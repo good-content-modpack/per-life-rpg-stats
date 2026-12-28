@@ -31,6 +31,7 @@ public final class StatsCloneGameTests {
     }
 
     private static void checkClone(GameTestHelper helper, boolean wasDeath) {
+        helper.assertTrue(StatsCap.INSTANCE.getCAP().isRegistered(), "PlayerStats was not registered on the mod capability bus");
         var original = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "oldStats"));
         var replacement = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "newStats"));
         var oldStats = StatsCap.INSTANCE.get(original);

@@ -9,6 +9,18 @@ import kotlin.test.assertTrue
 class AutoAllocationPlanTest {
     private val admitted = mapOf("per_life_rpg_stats:power" to -1, "per_life_rpg_stats:motion" to 2)
 
+    @Test fun `replacement can enable the same backing plan or use its own sublist`() {
+        val power = "per_life_rpg_stats:power"
+        val motion = "per_life_rpg_stats:motion"
+        val stats = PlayerStats().apply { autoAllocationPlan += listOf(power, "", motion) }
+        assertTrue(AutoAllocationPlan.replace(stats, true, stats.autoAllocationPlan, admitted))
+        assertTrue(stats.autoAllocationEnabled)
+        assertEquals(listOf(power, "", motion), stats.autoAllocationPlan)
+        assertTrue(AutoAllocationPlan.replace(stats, true, stats.autoAllocationPlan.subList(1, 3), admitted))
+        assertEquals(listOf("", motion), stats.autoAllocationPlan)
+        assertTrue(stats.autoAllocationEnabled)
+    }
+
     @Test
     fun `plan spends only points assigned to the levels earned`() {
         val stats = PlayerStats().apply { unspentPoints = 5 }

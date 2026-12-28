@@ -4,6 +4,16 @@ import com.goodcontent.perliferpgstats.client.cache.ClientStatsSnapshot
 import kotlin.test.*
 
 class StatsAllocationDraftTest {
+    @Test fun `uncapped stat at integer ceiling does not change other pending work`() {
+        val draft = StatsAllocationDraft(ClientStatsSnapshot(unspent = 3,
+            allocations = mapOf("power" to Int.MAX_VALUE, "motion" to 4)))
+        assertTrue(draft.add("motion", -1))
+        assertFalse(draft.canAdd("power", -1))
+        assertFalse(draft.add("power", -1))
+        assertEquals(Int.MAX_VALUE, draft.points("power"))
+        assertEquals(2, draft.unspent)
+        assertEquals(mapOf("motion" to 1), draft.deltas())
+    }
     @Test
     fun `draft spends only available points and never refunds committed points`() {
         val source = ClientStatsSnapshot(unspent = 2, allocations = mapOf("arms" to 4))

@@ -14,9 +14,8 @@ class StillBeatingHeartItem(properties: Properties) : Item(properties) {
     override fun use(level: Level, player: net.minecraft.world.entity.player.Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
         val stack = player.getItemInHand(hand)
         // Only a consumed, personalized legacy heart can become a pending reward.
-        val heldLevel = StillBeatingHeartData.getLevel(stack)
-        if (player.abilities.instabuild || player.isSpectator || heldLevel <= 0 || StillBeatingHeartData.fragments(stack) > 0)
-            return InteractionResultHolder.pass(stack)
+        if (player.abilities.instabuild || player.isSpectator) return InteractionResultHolder.pass(stack)
+        val heldLevel = StillBeatingHeartData.legacyLevel(stack) ?: return InteractionResultHolder.pass(stack)
         if (level.isClientSide) return InteractionResultHolder.success(stack)
         val serverPlayer = player as? ServerPlayer ?: return InteractionResultHolder.pass(stack)
         val fragments = runCatching { HeartFragmentData.legacyRedemption(heldLevel) }.getOrNull()
@@ -45,7 +44,7 @@ class StillBeatingHeartItem(properties: Properties) : Item(properties) {
             tooltip += Component.translatable("item.per_life_rpg_stats.still_beating_heart.tooltip.use")
             return
         }
-        val level = StillBeatingHeartData.getLevel(stack)
+        val level = StillBeatingHeartData.legacyLevel(stack) ?: return
         tooltip += Component.translatable("item.per_life_rpg_stats.still_beating_heart.tooltip.level", level)
         val fragments = runCatching { HeartFragmentData.legacyRedemption(level) }.getOrNull()
         tooltip += if (fragments == null) {

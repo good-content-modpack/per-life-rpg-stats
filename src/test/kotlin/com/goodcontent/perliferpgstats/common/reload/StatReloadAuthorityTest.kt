@@ -1,6 +1,8 @@
 package com.goodcontent.perliferpgstats.common.reload
 
 import com.goodcontent.perliferpgstats.common.config.json.AttributeEffect
+import com.goodcontent.perliferpgstats.common.config.json.StatDefinition
+import com.goodcontent.perliferpgstats.common.config.json.StatEffect
 import com.goodcontent.perliferpgstats.common.curve.Curves
 import com.google.gson.JsonParser
 import net.minecraft.resources.ResourceLocation
@@ -16,6 +18,23 @@ class StatReloadAuthorityTest {
     private fun definition(curve: String) = JsonParser.parseString(
         """{"effects":[{"type":"attribute","attribute":"minecraft:generic.movement_speed","curve":$curve}]}""",
     )
+
+    @Test fun `publication owns an ordered map and its effect lists`() {
+        val saved = RegistryState.snapshot()
+        try {
+            val parsed = StatReloadListener().installDefinitions(mapOf(power to definition("""{"type":"linear","per_point":1}""")))
+            val effects = parsed.getValue(power).effects.toMutableList()
+            val caller = linkedMapOf(motion to StatDefinition(motion, "motion"), power to StatDefinition(power, "power", effects = effects))
+            val owned = RegistryState.set(caller)
+            caller.clear()
+            effects.clear()
+            assertEquals(listOf(motion, power), RegistryState.activeSnapshot().keys.toList())
+            assertEquals(1, RegistryState.activeSnapshot().getValue(power).effects.size)
+            assertFailsWith<UnsupportedOperationException> { (RegistryState.snapshot() as MutableMap<ResourceLocation, StatDefinition>).clear() }
+            assertFailsWith<UnsupportedOperationException> { (owned.getValue(power).effects as MutableList<StatEffect>).clear() }
+            assertSame(owned, RegistryState.activeSnapshot())
+        } finally { RegistryState.set(saved) }
+    }
 
     @Test fun `omission supplies the default operation but repeated targets or explicit typos reject the transaction`() {
         val listener = StatReloadListener()

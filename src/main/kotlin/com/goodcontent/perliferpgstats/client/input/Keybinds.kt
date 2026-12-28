@@ -45,12 +45,6 @@ object Keybinds {
         val mc = Minecraft.getInstance()
         if (mc.player == null) return
 
-        if (KeybindRegister.mapping().consumeClick()) {
-            if (mc.screen == null) {
-                mc.setScreen(StatsScreen())
-            } else if (mc.screen is StatsScreen) {
-                mc.setScreen(null)
-            }
-        }
+        if (KeybindRegister.mapping().consumeClick() && mc.screen == null) mc.setScreen(StatsScreen())
     }
 }

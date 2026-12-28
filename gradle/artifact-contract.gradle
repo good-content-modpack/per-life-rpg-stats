@@ -1,0 +1,71 @@
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import org.gradle.api.GradleException
+
+class PerLifeArtifactContract {
+    private static final String MIXIN = 'com/goodcontent/perliferpgstats/mixin/'
+    private static final Map REQUIRED = [
+        EntityAirSupplyMixin: ['getMaxAirSupply': 'Lnet/minecraft/world/entity/Entity;m_6062_()I'],
+        PlayerMixin: ['causeFoodExhaustion': 'Lnet/minecraft/world/entity/player/Player;m_36399_(F)V',
+                      'Lnet/minecraft/world/food/FoodData;addExhaustion(F)V': 'Lnet/minecraft/world/food/FoodData;m_38703_(F)V'],
+        ProjectileFocusMixin: ['shoot(DDDFF)V': 'Lnet/minecraft/world/entity/projectile/Projectile;m_6686_(DDDFF)V'],
+        FoodDataMixin: ['tick': 'Lnet/minecraft/world/food/FoodData;m_38710_(Lnet/minecraft/world/entity/player/Player;)V',
+                        'Lnet/minecraft/world/food/FoodData;addExhaustion(F)V': 'Lnet/minecraft/world/food/FoodData;m_38703_(F)V'],
+        LivingEntityEffectMixin: ['addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z':
+                'Lnet/minecraft/world/entity/LivingEntity;m_147207_(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z'],
+        MilkBucketItemMixin: ['finishUsingItem': 'Lnet/minecraft/world/item/MilkBucketItem;m_5922_(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;)Lnet/minecraft/world/item/ItemStack;'],
+    ]
+
+    static void verifyMappings(String json) {
+        def parsed = new JsonSlurper().parseText(json)
+        if (!(parsed instanceof Map) || !(parsed.data instanceof Map)) throw new GradleException('Malformed mixin refmap')
+        // Forge/optional mixins with remap=false are not required in these vanilla SRG tables.
+        for (def table : [parsed.mappings, parsed.data.searge]) {
+            if (!(table instanceof Map)) throw new GradleException('Missing production SRG mapping table')
+            REQUIRED.each { mixin, selectors ->
+                def actual = table[MIXIN + mixin]
+                selectors.each { selector, mapping ->
+                    if (!(actual instanceof Map) || actual[selector] != mapping)
+                        throw new GradleException("Missing or wrong production remap selector ${mixin}.${selector}")
+                }
+            }
+        }
+    }
+
+    static String verifyRuntime(File archive) {
+        new ZipFile(archive).withCloseable { jar ->
+            def entry = jar.getEntry('per_life_rpg_stats.refmap.json')
+            if (entry == null || entry.size <= 2 || entry.size > 1024 * 1024)
+                throw new GradleException("${archive.name} has no bounded mixin refmap")
+            jar.getInputStream(entry).withCloseable { verifyMappings(it.getText('UTF-8')) }
+        }
+        def digest = MessageDigest.getInstance('SHA-256')
+        archive.withInputStream { stream ->
+            byte[] bytes = new byte[64 * 1024]
+            for (int count; (count = stream.read(bytes)) != -1;) digest.update(bytes, 0, count)
+        }
+        return digest.digest().encodeHex().toString()
+    }
+
+    static void verifyHudProvider(File archive, String version) {
+        new ZipFile(archive).withCloseable { jar ->
+            for (String name : ['META-INF/mods.toml', 'com/goodcontent/hudnotifications/BetterGameplayNotices.class',
+                                'com/goodcontent/hudnotifications/GameplayNotice.class']) {
+                def entry = jar.getEntry(name)
+                if (entry == null || entry.size <= 0) throw new GradleException("${archive.name} is missing ${name}")
+            }
+            def descriptor = jar.getEntry('META-INF/mods.toml')
+            if (descriptor.size > 64 * 1024) throw new GradleException("${archive.name} has oversized mod metadata")
+            def mods = jar.getInputStream(descriptor).withCloseable { it.getText('UTF-8') }
+            def sections = mods.split(/(?m)^\s*\[\[mods\]\]\s*$/)
+            def primary = sections.size() == 2 ? sections[1].split(/(?m)^\s*\[\[/, 2)[0] : ''
+            if (!(primary =~ /(?m)^\s*modId\s*=\s*"hud_notifications"\s*$/).find() ||
+                    !(primary =~ /(?m)^\s*version\s*=\s*"${java.util.regex.Pattern.quote(version)}"\s*$/).find())
+                throw new GradleException("${archive.name} is not HUD Notification Library ${version}")
+        }
+    }
+}
+
+ext.verifyPerLifeRuntimeJar = { File archive -> PerLifeArtifactContract.verifyRuntime(archive) }
+ext.verifyPerLifeHudProvider = { File archive, String version -> PerLifeArtifactContract.verifyHudProvider(archive, version) }

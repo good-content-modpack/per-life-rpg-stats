@@ -1,13 +1,10 @@
 package com.goodcontent.perliferpgstats.diagnostics;
 
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 
@@ -18,8 +15,7 @@ public final class PlaytestDiagnostics {
     /** Kotlin-for-Forge owner registers these Java static subscribers explicitly. */
     public static void register(IEventBus modBus) {
         MinecraftForge.EVENT_BUS.register(PlaytestDiagnostics.class);
-        modBus.register(Startup.class);
-        DistExecutor.safeRunWhenOn(Dist.CLIENT, () -> Client::register);
+        modBus.register(Startup.class); // All aggregate producers are server-side; client teardown owns no summaries.
     }
     private static String version(String id) {
         return ModList.get().getModContainerById(id)
@@ -39,12 +35,5 @@ public final class PlaytestDiagnostics {
         @SubscribeEvent public static void setup(FMLCommonSetupEvent event) {
             LOG.status("common", version("per_life_rpg_stats"), source(), () -> PlaytestLog.fields("enabled", true, "kotlinforforge_version", version("kotlinforforge"), "bloodmagic_version", version("bloodmagic")));
         }
-    }
-    public static final class Client {
-        public static void register() { MinecraftForge.EVENT_BUS.register(Client.class); }
-        @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event) {
-            if (event.phase == TickEvent.Phase.END && LOG.enabled("summary")) LOG.summary("client");
-        }
-        @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut event) { LOG.reset("client"); }
     }
 }

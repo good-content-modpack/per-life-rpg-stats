@@ -1,6 +1,7 @@
 package com.goodcontent.perliferpgstats.client.cache
 
 import com.goodcontent.perliferpgstats.RpgStatsMod
+import com.goodcontent.perliferpgstats.client.ui.AllocationRecap
 import net.minecraftforge.api.distmarker.Dist
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent
 import net.minecraftforge.eventbus.api.SubscribeEvent
@@ -15,5 +16,6 @@ object ClientLifeCacheEvents {
         ClientCache.stats = ClientStatsSnapshot()
         ClientCache.planReceipt = null
         ClientCache.manualReceipt = null
+        AllocationRecap.clear()
     }
 }

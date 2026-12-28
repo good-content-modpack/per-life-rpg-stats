@@ -22,8 +22,8 @@ internal object StatsEffectPresentation {
 
     fun read(effect: ClientEffectDef, points: Int, movementBase: Double = 0.1): StatsEffectReading {
         val curve = effect.curve.common()
-        val current = Curves.eval(points, curve)
-        val next = if (points == Int.MAX_VALUE) 0.0 else Curves.eval(points + 1, curve) - current
+        val current = projectedBonus(points, curve)
+        val next = if (points == Int.MAX_VALUE) 0.0 else projectedBonus(points.coerceAtLeast(0) + 1, curve) - current
         val movement = effect.attributeId == "minecraft:generic.movement_speed" &&
             effect.operation == 0 && movementBase > 0.0
         val factor = when {
@@ -34,6 +34,18 @@ internal object StatsEffectPresentation {
         val resistance = effect.attributeId == "minecraft:generic.knockback_resistance"
         return StatsEffectReading(current * factor, next * factor, movement || resistance || effect.displayAsPercent)
     }
+
+    private fun projectedBonus(points: Int, curve: CurveDef): Double = if (points <= 0) 0.0 else Curves.eval(points, curve)
+
+    fun usesIntegerRange(effect: ClientEffectDef): Boolean = effect.attributeId == "goety:spell_range" && effect.operation == 0
+
+    fun milestonePoint(cap: Int): Int? = if (cap == 0) null else if (cap < 0) 20 else minOf(20, cap)
+
+    fun canPreviewNext(points: Int, cap: Int): Boolean = points < Int.MAX_VALUE && (cap < 0 || points < cap)
+
+    fun effectiveRangeIfKnown(effect: ClientEffectDef, points: Int, committed: Int, liveAttribute: Double?): StatsEffectReading? =
+        liveAttribute?.takeIf { it.isFinite() && usesIntegerRange(effect) }?.let { effectiveSpellRange(effect, points, committed, it) }
+            ?.takeIf { it.bonus.isFinite() && it.next.isFinite() }
 
     /** Goety converts its range attribute to an integer before using it. The raw curve is
      * shown separately so sub-block progress is visible without promising extra cast range. */
@@ -49,17 +61,17 @@ internal object StatsEffectPresentation {
 
     /** Search to the actual cap, or a bounded future window when the stat is uncapped. */
     fun nextSpellRangePoint(effect: ClientEffectDef, points: Int, committed: Int,
-                            liveAttribute: Double, cap: Int? = null): Int? {
-        if (points < 0 || !liveAttribute.isFinite()) return null
+                            liveAttribute: Double?, cap: Int? = null): Int? {
+        if (!usesIntegerRange(effect) || points < 0 || liveAttribute == null || !liveAttribute.isFinite()) return null
         val end = cap ?: minOf(Int.MAX_VALUE.toLong(), points.toLong() + UNCAPPED_RANGE_LOOKAHEAD).toInt()
         if (end <= points) return null
         // CurveDef validates each supported type. Linear, hyperbola and exponential
         // with fixed coefficients are monotone (possibly decreasing); clamping and
         // integer conversion preserve monotonicity. Do not search unchecked types.
         val curve = runCatching { effect.curve.common() }.getOrNull() ?: return null
-        val baseline = liveAttribute - Curves.eval(committed, curve)
+        val baseline = liveAttribute - projectedBonus(committed, curve)
         if (!baseline.isFinite()) return null
-        fun rangeAt(point: Int) = floor(baseline + Curves.eval(point, curve) + 1e-9)
+        fun rangeAt(point: Int) = floor(baseline + projectedBonus(point, curve) + 1e-9)
         val current = rangeAt(points)
         if (!current.isFinite() || rangeAt(end) == current) return null
         var lo = points + 1
@@ -99,15 +111,16 @@ internal object StatsEffectPresentation {
     }
 
     fun format(value: Double, percent: Boolean): String {
-        if (abs(value) < 1e-9) return "—"
         val number = value * if (percent) 100.0 else 1.0
+        if (!number.isFinite() || number == 0.0) return "—"
         // Small next-point increments must not round to zero while the curve is still increasing.
         val decimals = when {
             abs(number) >= 0.01 -> 2
             abs(number) >= 0.0001 -> 4
             else -> 8
         }
-        val text = String.format(Locale.ROOT, "%.${decimals}f", number).trimEnd('0').trimEnd('.')
+        val fixed = String.format(Locale.ROOT, "%.${decimals}f", number).trimEnd('0').trimEnd('.')
+        val text = if (fixed == "0" || fixed == "-0") String.format(Locale.ROOT, "%.3g", number) else fixed
         return "${if (number > 0) "+" else ""}$text${if (percent) "%" else ""}"
     }
 

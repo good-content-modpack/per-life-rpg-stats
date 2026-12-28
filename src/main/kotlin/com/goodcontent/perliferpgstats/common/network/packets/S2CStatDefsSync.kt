@@ -12,6 +12,7 @@ import com.goodcontent.perliferpgstats.common.salience.AspectIdentity
 import io.netty.handler.codec.DecoderException
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.entity.ai.attributes.AttributeMap
 import net.minecraft.world.entity.ai.attributes.AttributeModifier
 import net.minecraftforge.api.distmarker.Dist
 import net.minecraftforge.fml.DistExecutor
@@ -34,7 +35,10 @@ data class S2CStatDefsSync(
             }
         }
 
-        fun fromDefs(defs: List<StatDefinition>): S2CStatDefsSync {
+        fun fromDefs(defs: List<StatDefinition>, attributes: AttributeMap): S2CStatDefsSync =
+            fromDefs(defs) { EffectAvailability.isAvailable(it, attributes) }
+
+        internal fun fromDefs(defs: List<StatDefinition>, available: (AttributeEffect) -> Boolean): S2CStatDefsSync {
             val list = defs.map { d ->
                 val effs = d.effects.mapNotNull { e ->
                     if (e is AttributeEffect) {
@@ -51,7 +55,7 @@ data class S2CStatDefsSync(
                             ),
                             isPrimary = e.isPrimary,
                             displayAsPercent = e.displayAsPercent,
-                            available = EffectAvailability.isAvailable(e)
+                            available = available(e)
                         )
                     } else null
                 }

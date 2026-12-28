@@ -50,13 +50,18 @@ public final class EffectSemanticsGameTests {
         attribute.setBaseValue(.125);
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 800));
         player.addEffect(new MobEffectInstance(MobEffects.POISON, 800));
-        var before = player.getEffect(MobEffects.MOVEMENT_SPEED).save(new CompoundTag());
         player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.MILK_BUCKET));
         player.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
         helper.assertTrue(player.isUsingItem(), "Native milk use did not start");
-        var removal = new net.minecraftforge.event.entity.living.MobEffectEvent.Remove(player, MobEffects.MOVEMENT_SPEED);
-        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(removal);
-        helper.assertTrue(removal.isCanceled(), "Preservation did not guard the milk-use episode; attribute=" + attribute.getValue());
+        player.removeEffect(MobEffects.MOVEMENT_SPEED);
+        helper.assertTrue(!player.hasEffect(MobEffects.MOVEMENT_SPEED), "An unrelated removal must work during milk use");
+        player.stopUsingItem();
+        player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 800));
+        player.removeEffect(MobEffects.MOVEMENT_SPEED);
+        helper.assertTrue(!player.hasEffect(MobEffects.MOVEMENT_SPEED), "Interrupting milk use must not protect later removals");
+        player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 800));
+        var before = player.getEffect(MobEffects.MOVEMENT_SPEED).save(new CompoundTag());
+        player.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
         player.finishMilk();
         var retained = player.getEffect(MobEffects.MOVEMENT_SPEED);
         helper.assertTrue(retained != null && before.equals(retained.save(new CompoundTag())),

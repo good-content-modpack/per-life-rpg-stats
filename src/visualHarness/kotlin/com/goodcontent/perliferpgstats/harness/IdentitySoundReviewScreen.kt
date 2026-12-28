@@ -1,11 +1,10 @@
 package com.goodcontent.perliferpgstats.harness
 
 import com.goodcontent.perliferpgstats.common.salience.AspectIdentity
-import com.goodcontent.perliferpgstats.common.sound.ModSounds
+import com.goodcontent.perliferpgstats.client.ui.AspectAllocationCue
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 
 class IdentitySoundReviewScreen : Screen(Component.literal("Systemic Salience â€” Sound Review")) {
@@ -22,7 +21,7 @@ class IdentitySoundReviewScreen : Screen(Component.literal("Systemic Salience â€
     }
 
     fun play(aspect: AspectIdentity) {
-        minecraft?.soundManager?.play(SimpleSoundInstance.forUI(ModSounds.forAspect(aspect), 1.0f, .45f))
+        AspectAllocationCue.play(minecraft, aspect)
     }
 
     override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, partialTick: Float) {

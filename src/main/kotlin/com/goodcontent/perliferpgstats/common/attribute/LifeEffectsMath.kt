@@ -7,7 +7,7 @@ object LifeEffectsMath {
     fun airAttackCost(cost: Float, reduction: Double): Float {
         if (!cost.isFinite() || cost <= 0f) return cost
         val fraction = reduction.takeIf { it.isFinite() }?.coerceIn(0.0, 0.95) ?: 0.0
-        return (cost.toDouble() * (1.0 - fraction)).coerceAtLeast(0.001).toFloat()
+        return (cost.toDouble() * (1.0 - fraction)).coerceAtLeast(minOf(0.001, cost.toDouble())).toFloat()
     }
 
     /** The extra multiplier is relative to Epic Fight's existing 1.5x, not another 1.8x. */

@@ -1,4 +1,25 @@
 // Repo-local source GameTest fixture. Never adopts/moves ordinary or historical run directories.
+import org.gradle.api.GradleException
+
+class PerLifeNativeLog {
+    static void verify(String text, int required) {
+        def errors = text.readLines().findAll { (it =~ /^(?:\[[^\]\r\n]+\]\s+)?\[(?:[^\]\r\n]+\/)?(?:ERROR|FATAL)\](?:\s|$)/) || it.contains('Mixin apply failed') }
+        if (errors) throw new GradleException("Native failed-operation/ERROR/FATAL: ${errors.take(8)}")
+        def complete = []; def passed = []
+        def record = ~/^\[(?:[0-9]{2}[A-Za-z]{3}[0-9]{4} )?[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{3})?\] \[Server thread\/INFO\] \[(?:net\.minecraft\.gametest\.framework\.GameTestServer\/|minecraft\/GameTestServer)\]: (.+)$/
+        for (String line : text.readLines()) {
+            def match = record.matcher(line)
+            if (!match.matches()) continue
+            def ending = (match.group(1) =~ /^=+ ([0-9]+) GAME TESTS COMPLETE =+$/)
+            def success = (match.group(1) =~ /^All ([0-9]+) required tests passed :\)$/)
+            if (ending.matches()) complete.add(ending.group(1).toInteger())
+            if (success.matches()) passed.add(success.group(1).toInteger())
+        }
+        if (complete != [required] || passed != [required])
+            throw new GradleException("Incomplete native profile: expected=${required}; completed=${complete}; passed=${passed}")
+    }
+}
+
 def nativeToken = UUID.randomUUID().toString()
 def nativeDirectory = layout.buildDirectory.dir('gametest/' + nativeToken).get().asFile
 ext.bcNativeGameTestDirectory = nativeDirectory
@@ -24,13 +45,7 @@ def ensureNativeProperties = { File directory ->
 }
 def validateNativeLog = { File log, int required ->
     if (!log.isFile()) throw new GradleException("Missing current native log: ${log}")
-    def text = log.getText('UTF-8')
-    def errors = text.readLines().findAll { (it =~ /^(?:\[[^\]\r\n]+\]\s+)?\[(?:[^\]\r\n]+\/)?(?:ERROR|FATAL)\](?:\s|$)/) || it.contains('Mixin apply failed') }
-    if (errors) throw new GradleException("Native failed-operation/ERROR/FATAL: ${errors.take(8)}")
-    def complete = (text =~ /(?m)^.*\[[^\]\r\n]*GameTestServer[^\]\r\n]*\]: =+ ([0-9]+) GAME TESTS COMPLETE =+\s*$/).collect { it[1].toInteger() }
-    def passed = (text =~ /(?m)^.*\[[^\]\r\n]*GameTestServer[^\]\r\n]*\]: All ([0-9]+) required tests passed :\)\s*$/).collect { it[1].toInteger() }
-    if (complete != [required] || passed != [required])
-        throw new GradleException("Incomplete native profile: expected=${required}; completed=${complete}; passed=${passed}")
+    PerLifeNativeLog.verify(log.getText('UTF-8'), required)
 }
 
 tasks.named('syncGameTestStructures').configure { into(new File(nativeDirectory, 'gameteststructures')) }
@@ -78,6 +93,8 @@ def guard = tasks.register('verifyColdNativeFixtureGuard') {
         log.setText(valid + line + 'quoted [main/ERROR] payload is not severity\n', 'UTF-8'); validateNativeLog(log, expected)
         def invalid = ['', line + 'All ' + expected + ' required tests passed :)\n',
                 valid.replace('All ' + expected, 'All ' + (expected + 1)), valid + valid,
+                valid.readLines().collect { 'quoted replay: ' + it }.join('\n'),
+                valid.replace('GameTestServer/', 'FakeGameTestServer/'),
                 valid + '[main/ERROR] real failure\n', valid + '[Server thread/FATAL] real failure\n',
                 valid + '[main/INFO] Mixin apply failed\n']
         invalid.eachWithIndex { text, index ->

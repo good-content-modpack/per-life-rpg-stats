@@ -62,6 +62,8 @@ object StillBeatingHeartData {
         return data.getInt("level")
     }
 
+    internal fun legacyLevel(stack: ItemStack): Int? = getLevel(stack).takeIf { it > 0 && fragments(stack) == 0L }
+
     @JvmStatic
     fun isValid(stack: ItemStack): Boolean = fragments(stack) > 0 || getLevel(stack) > 0
 

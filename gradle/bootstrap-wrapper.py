@@ -32,16 +32,36 @@ def fail(message):
     raise RuntimeError(message)
 
 
+def pinned_version(props):
+    # Restrict the file to an unambiguous subset of Java Properties. No alternate
+    # separators, continuations, escaped keys or duplicate declarations can shadow the pin.
+    if not props.isascii():
+        fail('Noncanonical Gradle wrapper properties; ASCII required')
+    values = {}
+    for line in props.replace('\r\n', '\n').split('\n'):
+        if not line or re.fullmatch(r'[#!][ -~]*', line):
+            continue
+        match = re.fullmatch(r'([A-Za-z][A-Za-z0-9]*)=([ -~]+)', line)
+        if not match or match[1] in values:
+            fail('Noncanonical or duplicate Gradle wrapper property')
+        key, value = match.groups()
+        if key != 'distributionUrl' and not re.fullmatch(r'[A-Za-z0-9_./-]+', value):
+            fail('Noncanonical Gradle wrapper property value')
+        values[key] = value
+    url = re.fullmatch(r'https\\?://services\.gradle\.org/distributions/gradle-(8\.8|8\.5)-bin\.zip',
+                       values.get('distributionUrl', ''))
+    if not url:
+        fail('Unsupported or changed Gradle distributionUrl; inspect the pinned wrapper version')
+    version = url[1]
+    if values.get('distributionSha256Sum') != DISTRIBUTIONS[version]:
+        fail('Changed/missing Gradle distribution SHA-256; fail closed')
+    return version
+
+
 def main():
     root = Path(__file__).resolve().parent.parent
-    props = (root / 'gradle/wrapper/gradle-wrapper.properties').read_text()
-    match = re.search(r'^distributionUrl=https\\?://services\.gradle\.org/distributions/gradle-(8\.8|8\.5)-bin\.zip$', props, re.M)
-    if not match:
-        fail('Unsupported or changed Gradle distributionUrl; inspect the pinned wrapper version')
-    version = match.group(1)
-    expected_dist = re.search(r'^distributionSha256Sum=([0-9a-f]{64})$', props, re.M)
-    if not expected_dist or expected_dist.group(1) != DISTRIBUTIONS[version]:
-        fail('Changed/missing Gradle distribution SHA-256; fail closed')
+    props = (root / 'gradle/wrapper/gradle-wrapper.properties').read_bytes().decode('ascii')
+    version = pinned_version(props)
     expected = WRAPPERS[version]
     output = root / 'gradle/wrapper/gradle-wrapper.jar'
     if output.exists() or output.is_symlink():

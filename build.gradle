@@ -110,20 +110,27 @@ repositories {
     maven { url = 'https://www.cursemaven.com'; content { includeGroup 'curse.maven' } }
 }
 
-def visualHarnessNotices = tasks.register('stageVisualHarnessNotices', Jar) {
-    archiveFileName = 'hud-notification-library-dev.jar'
-    destinationDirectory = layout.buildDirectory.dir('visual-harness')
-    from '../hud-notification-library/build/classes/java/main'
-    from '../hud-notification-library/build/resources/main'
+apply from: 'gradle/artifact-contract.gradle'
+
+final String hudVersion = '1.0.1'
+def hudProviderDir = providers.environmentVariable('BC_CUSTOM_MOD_JAR_DIR').orElse('../hud-notification-library/build/libs')
+def hudRuntime = hudProviderDir.map { file("${it}/hud-notification-library-${hudVersion}.jar") }
+def hudDevelopment = hudProviderDir.map { file("${it}/hud-notification-library-${hudVersion}-dev.jar") }
+def verifyVisualHarnessNotices = tasks.register('verifyVisualHarnessNotices') {
+    inputs.files(hudRuntime, hudDevelopment)
+    doLast {
+        if (!hudRuntime.get().isFile() || !hudDevelopment.get().isFile())
+            throw new GradleException('Visual harness requires both canonical HUD artifacts from one provider directory; build mappedDevJar alongside the runtime JAR')
+        verifyPerLifeHudProvider(hudRuntime.get(), hudVersion)
+        verifyPerLifeHudProvider(hudDevelopment.get(), hudVersion)
+    }
 }
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
-    compileOnly files(System.getenv('BC_CUSTOM_MOD_JAR_DIR')
-        ? "${System.getenv('BC_CUSTOM_MOD_JAR_DIR')}/hud-notification-library-1.0.1.jar"
-        : '../hud-notification-library/build/libs/hud-notification-library-1.0.1.jar')
-    // The isolated client uses named development classes; the deployable JAR is reobfuscated.
-    visualHarnessRuntimeOnly files(visualHarnessNotices.flatMap { it.archiveFile })
+    compileOnly files(hudRuntime)
+    // Select the HUD producer's own mapped artifact, not arbitrary sibling build output.
+    visualHarnessRuntimeOnly files(hudDevelopment).builtBy(verifyVisualHarnessNotices)
     annotationProcessor "org.spongepowered:mixin:0.8.5:processor"
     implementation fg.deobf("thedarkcolour:kotlinforforge:${kff_version}")
     // The language provider is nested into KotlinForForge at runtime; expose its
@@ -180,21 +187,41 @@ tasks.named('compileJava', JavaCompile).configure {
     options.incremental = false
 }
 
+def reobfuscatedJar = layout.buildDirectory.file('reobfJar/output.jar') // ForgeGradle 6.0.54 producer workdir
+final String canonicalRuntimeName = "${project.base.archivesName.get()}-${project.version}.jar"
+def stagedRuntimeJar = layout.buildDirectory.file("libs/${canonicalRuntimeName}")
+tasks.matching { it.name == 'reobfJar' }.configureEach { outputs.file(reobfuscatedJar) }
+def stageRuntime = tasks.register('stageRuntimeJar') {
+    group = 'build'
+    description = 'Stages the required reobfuscated runtime into build/libs.'
+    def reobfRuntime = tasks.named('reobfJar') // ForgeGradle creates this during project evaluation.
+    def source = reobfRuntime.flatMap { reobfuscatedJar }
+    dependsOn reobfRuntime
+    inputs.file(source)
+    outputs.file(stagedRuntimeJar)
+    doLast {
+        def from = source.get().asFile.toPath()
+        def to = stagedRuntimeJar.get().asFile.toPath()
+        java.nio.file.Files.createDirectories(to.parent)
+        java.nio.file.Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        if (java.nio.file.Files.mismatch(from, to) != -1L) throw new GradleException('Staged runtime differs from its producer')
+    }
+}
+
+def refmapEvidence = layout.buildDirectory.file('reports/mixin-runtime/verified-artifact.txt')
 tasks.register('verifyMixinRefmap') {
     group = 'verification'
-    description = 'Requires the production JAR to contain the generated Mixin refmap.'
-    dependsOn tasks.named('jar')
+    description = 'Requires the exact staged runtime to contain the production SRG Mixin refmap.'
+    dependsOn stageRuntime
+    inputs.file(stagedRuntimeJar)
+    outputs.file(refmapEvidence)
     doLast {
-        def archive = tasks.named('jar', Jar).get().archiveFile.get().asFile
-        def zip = new java.util.zip.ZipFile(archive)
-        try {
-            def entry = zip.getEntry('per_life_rpg_stats.refmap.json')
-            if (entry == null || entry.size <= 2) {
-                throw new GradleException("${archive.name} is missing per_life_rpg_stats.refmap.json")
-            }
-        } finally {
-            zip.close()
-        }
+        def archive = stagedRuntimeJar.get().asFile
+        def checksum = verifyPerLifeRuntimeJar(archive)
+        def evidence = refmapEvidence.get().asFile
+        evidence.parentFile.mkdirs()
+        evidence.setText("${checksum}  ${archive.name}\n", 'UTF-8')
+        logger.lifecycle("Verified staged Mixin refmap: ${checksum}  ${archive.name}")
     }
 }
 
@@ -229,25 +256,29 @@ tasks.register('prepareVisualHarnessOptions', Copy) {
 tasks.configureEach {
     if (name == 'runVisualHarness') {
         dependsOn tasks.named('prepareVisualHarnessOptions')
-        dependsOn visualHarnessNotices
+        dependsOn verifyVisualHarnessNotices
     }
 }
 
 tasks.named('jar', Jar).configure {
+    destinationDirectory.set(layout.buildDirectory.dir('intermediates/forge-runtime'))
     finalizedBy 'reobfJar'
 }
-
-tasks.register('stageRuntimeJar', Copy) {
-    group = 'build'
-    description = 'Stages the reobfuscated runtime jar into build/libs using the canonical release filename.'
-    dependsOn tasks.named('reobfJar')
-    from layout.buildDirectory.file('reobfJar/output.jar')
-    into layout.buildDirectory.dir('libs')
-    rename { "${project.base.archivesName.get()}-${project.version}.jar" }
+tasks.register('mappedDevJar', Jar) {
+    description = 'Official development classes only; never publish this JAR.'
+    archiveClassifier.set('dev')
+    from sourceSets.main.output
 }
 
-tasks.named('assemble').configure {
-    dependsOn tasks.named('stageRuntimeJar')
+tasks.named('assemble').configure { dependsOn stageRuntime }
+
+tasks.withType(org.gradle.api.publish.maven.tasks.AbstractPublishToMaven).configureEach {
+    dependsOn tasks.named('verifyMixinRefmap')
+    doFirst {
+        def primary = publication.artifacts.findAll { it.extension == 'jar' && !it.classifier }
+        if (primary.size() != 1 || java.nio.file.Files.mismatch(primary[0].file.toPath(), stagedRuntimeJar.get().asFile.toPath()) != -1L)
+            throw new GradleException('Maven publication does not use the same reobfuscated bytes as the verified staged runtime')
+    }
 }
 
 apply from: 'gradle/native-gametest-fixture.gradle'
