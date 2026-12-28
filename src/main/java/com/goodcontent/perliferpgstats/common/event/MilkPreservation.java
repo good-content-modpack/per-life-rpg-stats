@@ -13,10 +13,10 @@ public final class MilkPreservation {
     private static final ThreadLocal<Cure> MILK_CURE = new ThreadLocal<>();
     private MilkPreservation() {}
 
-    public static boolean finishMilkCure(LivingEntity entity, ItemStack stack) {
+    public static boolean finishMilkCure(LivingEntity entity, ItemStack stack, BooleanSupplier original) {
         var attribute = entity instanceof ServerPlayer player
                 ? player.getAttribute(ModAttributes.INSTANCE.getBENEFICIAL_EFFECT_DURATION().get()) : null;
-        return withCure(entity, stack, attribute != null && attribute.getValue() > 0.0, () -> entity.curePotionEffects(stack));
+        return withCure(entity, stack, attribute != null && attribute.getValue() > 0.0, original);
     }
 
     public static boolean isCurative(LivingEntity entity, ItemStack stack, MobEffectInstance effect) {

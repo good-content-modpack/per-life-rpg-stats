@@ -132,6 +132,8 @@ dependencies {
     // Select the HUD producer's own mapped artifact, not arbitrary sibling build output.
     visualHarnessRuntimeOnly files(hudDevelopment).builtBy(verifyVisualHarnessNotices)
     annotationProcessor "org.spongepowered:mixin:0.8.5:processor"
+    compileOnly 'io.github.llamalad7:mixinextras-common:0.5.4'
+    annotationProcessor 'io.github.llamalad7:mixinextras-common:0.5.4'
     implementation fg.deobf("thedarkcolour:kotlinforforge:${kff_version}")
     // The language provider is nested into KotlinForForge at runtime; expose its
     // typed loading-context API to compilation instead of discovering it reflectively.
