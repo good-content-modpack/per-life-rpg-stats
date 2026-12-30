@@ -15,7 +15,13 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.common.MinecraftForge;
 import wayoftime.bloodmagic.common.tile.TileAltar;
+import wayoftime.bloodmagic.event.RitualEvent;
+import wayoftime.bloodmagic.ritual.Ritual;
+import wayoftime.bloodmagic.ritual.types.RitualFeatheredKnife;
+import wayoftime.bloodmagic.ritual.types.RitualMagnetic;
+import wayoftime.bloodmagic.ritual.types.RitualWellOfSuffering;
 
 @GameTestHolder(RpgStatsMod.MODID)
 @PrefixGameTestTemplate(false)
@@ -29,6 +35,15 @@ public final class HeartAltarGameTests {
 
     @GameTest(template = "empty", timeoutTicks = 80)
     public static void craftCombineAndFillOnlyInSlot(GameTestHelper helper) {
+        // Both native events are cancellable; existing rituals can run without reactivation.
+        var owner = java.util.UUID.randomUUID();
+        for (Ritual ritual : new Ritual[]{new RitualWellOfSuffering(), new RitualFeatheredKnife(), new RitualMagnetic()}) {
+            boolean blocked = !(ritual instanceof RitualMagnetic);
+            helper.assertTrue(MinecraftForge.EVENT_BUS.post(new RitualEvent.RitualActivatedEvent(
+                    null, owner, ritual, null, ItemStack.EMPTY, 1)) == blocked, "Activation: " + ritual);
+            helper.assertTrue(MinecraftForge.EVENT_BUS.post(new RitualEvent.RitualRunEvent(
+                    null, owner, ritual)) == blocked, "Running: " + ritual);
+        }
         var data = StillBeatingHeartData.INSTANCE;
         var fragment = new ItemStack(ModItems.INSTANCE.getHEART_FRAGMENT().get(), 64);
         var grid = NonNullList.withSize(9, ItemStack.EMPTY);
@@ -65,18 +80,24 @@ public final class HeartAltarGameTests {
         var saved = altar.saveWithFullMetadata();
         altar.removeItemNoUpdate(0);
         altar.load(saved);
-        int before = altar.getCurrentBlood();
-        TileAltar.tick(helper.getLevel(), altar.getBlockPos(), altar.getBlockState(), altar);
-        helper.assertTrue(altar.getCurrentBlood() == before + 42, "One actual altar tick must supply exactly 42 LP");
         var returned = altar.removeItemNoUpdate(0);
-        helper.assertTrue(returned.getCount() == 1 && data.fragments(returned) == 42, "Heart changed during reload or fill");
-        TileAltar.tick(helper.getLevel(), altar.getBlockPos(), altar.getBlockState(), altar);
-        helper.assertTrue(altar.getCurrentBlood() <= before + 42, "Empty altar continued generating");
-        altar.setItem(0, returned);
-        helper.runAfterDelay(4, () -> {
-            helper.assertTrue(altar.getCurrentBlood() > before + 42, "Loaded server altar did not tick automatically");
-            helper.assertTrue(data.fragments(altar.getItem(0)) == 42, "Repeated ticks consumed the heart");
-            helper.succeed();
+        helper.assertTrue(returned.getCount() == 1 && data.fragments(returned) == 42, "Heart changed during reload");
+        altar.sacrificialDaggerCall(100, true);
+        helper.assertTrue(altar.getCurrentBlood() == 0, "A victim supplied LP");
+        helper.runAfterDelay(10 - helper.getLevel().getGameTime() % 10, () -> {
+            TileAltar.tick(helper.getLevel(), altar.getBlockPos(), altar.getBlockState(), altar);
+            helper.assertTrue(altar.getCurrentBlood() == 0, "Empty altar generated on a heartbeat");
+            altar.setItem(0, returned);
+            TileAltar.tick(helper.getLevel(), altar.getBlockPos(), altar.getBlockState(), altar);
+            helper.assertTrue(altar.getCurrentBlood() == 42, "One heartbeat must supply exactly 42 LP");
+            helper.runAfterDelay(12, () -> {
+                helper.assertTrue(altar.getCurrentBlood() > 42, "Loaded server altar did not tick automatically");
+                helper.assertTrue(data.fragments(altar.getItem(0)) == 42, "Repeated ticks consumed the heart");
+                int before = altar.getCurrentBlood();
+                altar.sacrificialDaggerCall(100, false);
+                helper.assertTrue(altar.getCurrentBlood() == before + 100, "Self-sacrifice stopped working");
+                helper.succeed();
+            });
         });
     }
 }

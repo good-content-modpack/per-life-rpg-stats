@@ -1,5 +1,6 @@
 package com.goodcontent.perliferpgstats.common.item
 
+import com.goodcontent.perliferpgstats.common.data.PlayerStats
 import net.minecraft.nbt.CompoundTag
 import java.util.UUID
 import java.math.BigInteger
@@ -9,6 +10,24 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class HeartFragmentEntitlementsTest {
+    @Test
+    fun `spending then reconnecting preserves peak once while next life counts only its own gains`() {
+        val saved = PlayerStats().apply { lifePeakLevel = 30 }.serializeNBT()
+        val stats = PlayerStats().apply { deserializeNBT(saved) }
+        val data = CompoundTag()
+        HeartFragmentEntitlements.captureFinalDeath(data, 10, recordedPeak = stats.lifePeakLevel)
+        HeartFragmentEntitlements.discardCapturedDeath(data) // revived, not a final death
+        assertEquals(null, HeartFragmentEntitlements.finalizeCapturedDeath(data))
+        HeartFragmentEntitlements.captureFinalDeath(data, 10, recordedPeak = stats.lifePeakLevel)
+        val cloned = CompoundTag()
+        HeartFragmentEntitlements.copyPlayerData(data, cloned)
+        assertEquals(28.toBigInteger(), HeartFragmentEntitlements.finalizeCapturedDeath(cloned)!!.fragments)
+        assertEquals(null, HeartFragmentEntitlements.finalizeCapturedDeath(cloned))
+        val next = PlayerStats().apply { copyForRespawnFrom(stats, true, 0) }
+        HeartFragmentEntitlements.captureFinalDeath(cloned, 10, recordedPeak = next.lifePeakLevel)
+        assertEquals(4.toBigInteger(), HeartFragmentEntitlements.finalizeCapturedDeath(cloned)!!.fragments)
+    }
+
     @Test
     fun `configured scale determines payout and a failed read produces no replacement reward`() {
         val available = CompoundTag()

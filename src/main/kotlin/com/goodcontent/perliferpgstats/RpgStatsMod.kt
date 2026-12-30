@@ -1,6 +1,7 @@
 package com.goodcontent.perliferpgstats
 
 import com.goodcontent.perliferpgstats.common.item.ModItems
+import com.goodcontent.perliferpgstats.common.event.StillBeatingHeartAltarHandler
 import com.goodcontent.perliferpgstats.common.config.HeartFragmentConfig
 import com.goodcontent.perliferpgstats.common.attribute.ColdSweatVersion
 import net.minecraftforge.fml.ModLoadingContext
@@ -25,6 +26,9 @@ object RpgStatsMod {
         ModItems.register(modBus)
         ModSounds.register(modBus)
         Network.init()
+        if (StillBeatingHeartAltarHandler.isBloodMagicLoaded()) {
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(StillBeatingHeartAltarHandler)
+        }
         ColdSweatVersion.registerIfSupported(ColdSweatVersion.installed(),
             register = {
                 net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(

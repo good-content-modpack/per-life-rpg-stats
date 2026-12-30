@@ -52,8 +52,12 @@ class HeartFragmentDataTest {
     }
 
     @Test fun `installed fragment output is linear`() {
-        assertEquals(0, HeartFragmentData.lpPerTick(0))
-        assertEquals(32, HeartFragmentData.lpPerTick(32))
+        val ticks = 1L..2500L
+        assertEquals((10L..2500L step 10).toList(), ticks.filter { HeartFragmentData.lpAtTick(4, it) == 4L })
+        for (fragments in listOf(0L, 4L, 5L, 32L)) {
+            assertEquals(fragments * 250, ticks.sumOf { HeartFragmentData.lpAtTick(fragments, it) })
+        }
+        assertFailsWith<IllegalArgumentException> { HeartFragmentData.lpAtTick(-1, 10) }
     }
 
     @Test fun `legacy developed hearts outperform equal XP shallow hearts including earlier LP`() {
@@ -68,7 +72,7 @@ class HeartFragmentDataTest {
             return levels.mapIndexed { index, level ->
                 val fragments = HeartFragmentData.legacyRedemption(level).longValueExact()
                 val ticksAvailable = ticksPerHour + (ticksPerHour - (index + 1) * shallowDeathInterval)
-                HeartFragmentData.lpPerTick(fragments) * ticksAvailable
+                (1L..ticksAvailable).sumOf { HeartFragmentData.lpAtTick(fragments, it) }
             }.sum()
         }
 
@@ -76,14 +80,14 @@ class HeartFragmentDataTest {
         // 25 * L5 spends 1375 XP, leaving 20 XP unused.
         val developedL20 = lpInWindow(listOf(20))
         val repeatedL5ForL20Xp = lpInWindow(List(10) { 5 })
-        assertEquals(8_928_000L, developedL20)
-        assertEquals(6_264_000L, repeatedL5ForL20Xp)
+        assertEquals(892_800L, developedL20)
+        assertEquals(626_400L, repeatedL5ForL20Xp)
         assertTrue(developedL20 > repeatedL5ForL20Xp)
 
         val developedL30 = lpInWindow(listOf(30))
         val repeatedL5ForL30Xp = lpInWindow(List(25) { 5 })
-        assertEquals(51_912_000L, developedL30)
-        assertEquals(15_984_000L, repeatedL5ForL30Xp)
+        assertEquals(5_191_200L, developedL30)
+        assertEquals(1_598_400L, repeatedL5ForL30Xp)
         assertTrue(developedL30 > repeatedL5ForL30Xp)
     }
 }

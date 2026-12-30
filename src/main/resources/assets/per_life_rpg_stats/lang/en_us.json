@@ -105,7 +105,7 @@
 
   "item.per_life_rpg_stats.still_beating_heart": "Still Beating Heart",
   "item.per_life_rpg_stats.heart_fragment": "Heart Fragment",
-  "item.per_life_rpg_stats.still_beating_heart.tooltip.output": "%1$s fragments • %1$s LP/t in a Blood Altar",
+  "item.per_life_rpg_stats.still_beating_heart.tooltip.output": "%1$s fragments • %1$s LP every 10 ticks in a Blood Altar",
   "item.per_life_rpg_stats.still_beating_heart.tooltip.use": "Combine with hearts or fragments. Remove from the altar to craft.",
   "item.per_life_rpg_stats.still_beating_heart.tooltip.level": "Stored XP level: %s",
   "item.per_life_rpg_stats.still_beating_heart.tooltip.convert": "Right-click to convert: %s Heart Fragments",

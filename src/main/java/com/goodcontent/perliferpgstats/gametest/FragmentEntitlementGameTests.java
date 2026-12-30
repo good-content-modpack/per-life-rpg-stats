@@ -83,7 +83,7 @@ public final class FragmentEntitlementGameTests {
         requireDisposableWorld(server);
         helper.assertTrue(StillBeatingHeartAltarHandler.INSTANCE.isBloodMagicLoaded(),
                 "Blood Magic provider absent: a gated-off death is not entitlement coverage");
-        // Independent expected value: for level 10, floor(4 * (2^(10/10) - 1)) = 4.
+        // Independent expected value: for peak 30, floor(4 * (2^(30/10) - 1)) = 28.
         // Refuse another server config rather than reuse the production calculation as an oracle.
         helper.assertTrue(HeartFragmentConfig.INSTANCE.entitlementScale() == 4,
                 "Fixture requires the reviewed default heart entitlement scale 4");
@@ -150,6 +150,8 @@ public final class FragmentEntitlementGameTests {
             finally { MinecraftForge.EVENT_BUS.unregister(cancellation); }
             helper.assertTrue(cancellation.observed, "Fixture did not cancel a genuine death event at LOWEST");
             original.setHealth(1.0F);
+            // The player survived, earned a higher peak, then spent down to 10 before final death.
+            original.experienceLevel = 30;
             original.doTick();
             helper.assertTrue(HeartFragmentEntitlements.INSTANCE.nextPending(original.getPersistentData()) == null
                             && original.getInventory().countItem(fragment) == 0,
@@ -160,8 +162,8 @@ public final class FragmentEntitlementGameTests {
             helper.assertTrue(original.hurt(fatal, 2.0F) && original.isDeadOrDying(),
                     "Actual bypass-invulnerability fatal server damage did not reach final death");
             var before = HeartFragmentEntitlements.INSTANCE.pending(original.getPersistentData());
-            helper.assertTrue(before.size() == 1 && BigInteger.valueOf(4).equals(before.get(0).getFragments()),
-                    "Real uncanceled death must enqueue exactly four fragments once");
+            helper.assertTrue(before.size() == 1 && BigInteger.valueOf(28).equals(before.get(0).getFragments()),
+                    "Final death must pay peak 30, not held level 10 or the cancelled death");
             UUID entitlement = before.get(0).getId();
             // The connection keeps ticking the original player on the death screen.
             for (int i = 0; i < 3; i++) original.doTick();
@@ -183,7 +185,7 @@ public final class FragmentEntitlementGameTests {
             replacement.doTick(); // Full inventory: retry without consuming the reward.
             var pending = HeartFragmentEntitlements.INSTANCE.pending(replacement.getPersistentData());
             helper.assertTrue(pending.size() == 1 && pending.get(0).getId().equals(entitlement)
-                            && BigInteger.valueOf(4).equals(pending.get(0).getFragments()),
+                            && BigInteger.valueOf(28).equals(pending.get(0).getFragments()),
                     "Clone and full-inventory respawn must retain the one exact pending entitlement");
             replacement.setGameMode(GameType.CREATIVE);
             helper.assertTrue(replacement.getAbilities().instabuild, "Fixture did not establish creative insertion behavior");
@@ -209,13 +211,13 @@ public final class FragmentEntitlementGameTests {
                 replacement.tickCount++;
                 replacement.doTick();
             }
-            helper.assertTrue(replacement.getInventory().countItem(fragment) == 4,
+            helper.assertTrue(replacement.getInventory().countItem(fragment) == 28,
                     "Survival payout must arrive within the 20-tick retry window");
             replacement.tickCount += 20;
             replacement.doTick(); // A later retry must not duplicate the payout.
-            helper.assertTrue(replacement.getInventory().countItem(fragment) == 4
+            helper.assertTrue(replacement.getInventory().countItem(fragment) == 28
                             && HeartFragmentEntitlements.INSTANCE.pending(replacement.getPersistentData()).isEmpty(),
-                    "The living replacement must receive exactly four fragments once space opens");
+                    "The living replacement must receive exactly 28 fragments once space opens");
             helper.assertTrue(fill.fragmentDrops == 0 && existing.isAlive(),
                     "Fixture observation must neither drop a payout nor erase a preexisting nearby fragment");
             helper.succeed();

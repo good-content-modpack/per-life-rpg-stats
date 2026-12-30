@@ -7,7 +7,7 @@ import java.math.BigInteger
 object HeartFragmentData {
     const val DEFAULT_ENTITLEMENT_SCALE: Int = HeartFragmentConfig.DEFAULT_ENTITLEMENT_SCALE
     const val LEVELS_PER_DOUBLING = 10
-    const val LP_PER_FRAGMENT_PER_TICK: Int = 1
+    const val TICKS_PER_BEAT = 10L
     const val MAX_EXACT_CARRIER_LEVEL: Int = 4096
     private const val LEGACY_CACHE_LIMIT = 32
     private val legacyCache = LinkedHashMap<Pair<Int, Int>, BigInteger>(16, 0.75f, true)
@@ -51,8 +51,8 @@ object HeartFragmentData {
         return (if (roundUp) high else low) - base
     }
 
-    fun lpPerTick(installedFragments: Long): Long {
+    fun lpAtTick(installedFragments: Long, gameTime: Long): Long {
         require(installedFragments >= 0) { "Installed heart fragments cannot be negative" }
-        return Math.multiplyExact(installedFragments, LP_PER_FRAGMENT_PER_TICK.toLong())
+        return if (gameTime % TICKS_PER_BEAT == 0L) installedFragments else 0L
     }
 }

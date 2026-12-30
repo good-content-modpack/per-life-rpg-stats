@@ -155,7 +155,8 @@ object CommonForgeEvents {
 
         // Configurable Death can clear XP before default handlers. This early snapshot
         // is provisional until native death drops or a death-only clone confirms it.
-        HeartFragmentEntitlements.captureFinalDeath(player.persistentData, player.experienceLevel)
+        HeartFragmentEntitlements.captureFinalDeath(player.persistentData, player.experienceLevel,
+            recordedPeak = StatsCap.get(player)?.lifePeakLevel ?: 0)
         if (PlaytestDiagnostics.LOG.enabled("entitlement")) PlaytestDiagnostics.LOG.event(
             "entitlement", "heart.death", "server", "captured", "before_native_xp_removal", null)
     }

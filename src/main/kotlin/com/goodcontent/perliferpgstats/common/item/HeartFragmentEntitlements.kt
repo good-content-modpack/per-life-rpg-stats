@@ -38,10 +38,11 @@ object HeartFragmentEntitlements {
 
     data class Entitlement(val id: UUID, val fragments: BigInteger, val sequence: Long = 0)
 
-    fun captureFinalDeath(data: CompoundTag, heldLevel: Int, id: UUID = UUID.randomUUID()) {
+    fun captureFinalDeath(data: CompoundTag, heldLevel: Int, id: UUID = UUID.randomUUID(), recordedPeak: Int = 0) {
         val capture = CompoundTag()
         capture.putString(ID_TAG, id.toString())
-        capture.putInt(LEVEL_TAG, heldLevel.coerceAtLeast(0))
+        // A gain between the last PointAwarder tick and death still counts.
+        capture.putInt(LEVEL_TAG, maxOf(0, heldLevel, recordedPeak))
         data.put(CAPTURE_TAG, capture)
     }
 
@@ -64,7 +65,7 @@ object HeartFragmentEntitlements {
             HeartFragmentData.fragmentsForLevelBig(capture.getInt(LEVEL_TAG), scale())
         } catch (_: Exception) {
             // An unavailable configured scale or an unrepresentable payout isn't zero.
-            // Preserve the captured UUID and held level for explicit recovery.
+            // Preserve the captured UUID and payout level for explicit recovery.
             val unresolved = if (data.contains(UNRESOLVED_TAG, Tag.TAG_LIST.toInt())) {
                 data.getList(UNRESOLVED_TAG, Tag.TAG_COMPOUND.toInt())
             } else ListTag()
